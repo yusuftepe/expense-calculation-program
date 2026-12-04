@@ -52,6 +52,7 @@ expense-calculation-program/
 │   ├── receipt_parser.py     # Metinleri işletme, tarih, ürün ve fiyatlara ayrıştırma (parse_receipt)
 │   ├── receipt_validator.py  # Çıkarılan verilerin tutarlılık kontrolü (validate_receipt)
 │   └── categorizer_ml.py     # Ürün adından kategori tahmini (predict_category)
+├── smart-expense-analyzer/   # Streamlit uygulaması (kendi README, requirements ve testleri var)
 ├── tests/                    # Birim ve entegrasyon testleri (pytest)
 ├── uploads/                  # Yüklenen fiş görselleri (.gitignore ile Git takibi dışındadır)
 ├── .env.example              # Ortam değişkenleri şablonu
@@ -100,6 +101,7 @@ expense-calculation-program/
    ```bash
    pytest -v
    ```
+   Kökteki `pytest.ini` yalnız `tests/` klasörünü çalıştırır. Streamlit uygulamasının testleri için `smart-expense-analyzer/README.md` dosyasına bakın.
 
 ## Backend Endpoint Tablosu (`backend/main.py`)
 
