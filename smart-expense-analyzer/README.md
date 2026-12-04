@@ -186,6 +186,7 @@ Tests that need Tesseract with Turkish data are skipped automatically if it is n
 | `TESSERACT_CMD` | Full path to `tesseract.exe` | auto-detected |
 | `OCR_ENGINE` | `auto`, `rapidocr` or `tesseract` | `auto` (RapidOCR if installed) |
 | `BUDGET_NOW` | Fake "now" (ISO datetime), **for testing only** | real time |
+| `BUDGET_ENABLE_ADMIN` | `1` turns on the passwordless `/admin` test login, **for testing only** | off |
 
 ## Project structure
 

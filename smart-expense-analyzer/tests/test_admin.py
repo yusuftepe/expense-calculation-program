@@ -1,4 +1,7 @@
-"""The /admin testing shortcut logs in as the admin test account without a password."""
+"""The /admin testing shortcut logs in as the admin test account without a password.
+
+It is off unless BUDGET_ENABLE_ADMIN=1, so most tests here turn it on first.
+"""
 
 import pytest
 import streamlit as st
@@ -10,12 +13,43 @@ from budget.auth import AuthError, authenticate
 from budget.db import connect
 
 APP = str(config.PROJECT_ROOT / "app.py")
+ADMIN_PAGE = str(config.PROJECT_ROOT / "views" / "admin.py")
 
 
 @pytest.fixture(autouse=True)
 def fixed_now(monkeypatch):
     monkeypatch.setenv("BUDGET_NOW", "2026-12-02T10:00:00+03:00")
+    monkeypatch.setenv("BUDGET_ENABLE_ADMIN", "1")
     st.cache_resource.clear()
+
+
+def admin_rows() -> int:
+    if not config.db_path().exists():
+        return 0
+    conn = connect(config.db_path())
+    try:
+        return conn.execute("SELECT COUNT(*) FROM users WHERE username = 'admin'").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_admin_page_is_not_registered_by_default(monkeypatch):
+    monkeypatch.delenv("BUDGET_ENABLE_ADMIN")
+    assert not config.admin_shortcut_enabled()
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    with pytest.raises(ValueError, match="Could not find a navigation page"):
+        at.switch_page("views/admin.py")
+    assert "user" not in at.session_state
+    assert admin_rows() == 0
+
+
+def test_admin_page_itself_refuses_when_disabled(monkeypatch):
+    monkeypatch.setenv("BUDGET_ENABLE_ADMIN", "0")
+    at = AppTest.from_file(ADMIN_PAGE, default_timeout=60)
+    at.run()  # run alone, without app.py: it must stop before logging anyone in
+    assert "user" not in at.session_state
+    assert admin_rows() == 0
 
 
 def open_admin() -> AppTest:

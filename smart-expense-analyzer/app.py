@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from budget import ui
+from budget import config, ui
 
 ui.init_locale()
 
@@ -21,9 +21,11 @@ pages = [
     st.Page(ui.PAGE_HISTORY, title=ui.t("nav_history"), url_path="past-months"),
     st.Page(ui.PAGE_LOGIN, title=ui.t("log_in"), url_path="login", visibility="hidden"),
     st.Page(ui.PAGE_SIGNUP, title=ui.t("sign_up"), url_path="signup", visibility="hidden"),
-    # Testing shortcut: http://localhost:8501/admin logs in as the local "admin" test account.
-    st.Page("views/admin.py", title="Admin", url_path="admin", visibility="hidden"),
 ]
+if config.admin_shortcut_enabled():
+    # Testing shortcut: http://localhost:8501/admin logs in as the local "admin" test account.
+    # Only registered when BUDGET_ENABLE_ADMIN=1, because it needs no password.
+    pages.append(st.Page("views/admin.py", title="Admin", url_path="admin", visibility="hidden"))
 
 navigation = st.navigation(pages, position="hidden")
 ui.inject_css()

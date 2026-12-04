@@ -63,3 +63,8 @@ def receipts_dir() -> Path:
 
 def tessdata_dir() -> Path:
     return Path(os.environ.get("BUDGET_TESSDATA_DIR", PROJECT_ROOT / "tessdata"))
+
+
+def admin_shortcut_enabled() -> bool:
+    """The passwordless /admin testing shortcut is off unless BUDGET_ENABLE_ADMIN=1."""
+    return os.environ.get("BUDGET_ENABLE_ADMIN") == "1"
