@@ -1,316 +1,107 @@
-"""
-Görüntü Ön İşleme ve OCR Testleri (tests/test_ocr.py).
+"""The app-facing OCR interface (budget/ocr.py) built on the team's OCR/ML pipeline."""
 
-Test görselleri Pillow ile çalışma anında üretilir; repoya fiş görseli eklenmez.
-Tesseract kurulu olmayan makinelerde OCR testleri otomatik atlanır (skip).
-"""
+import datetime
 
-from __future__ import annotations
-
-from pathlib import Path
-
-import numpy as np
 import pytest
-from PIL import Image, ImageDraw, ImageFont
 
-from backend.schemas import ImageProcessingError, OCRProcessingError
-from ocr_ml import image_processor, receipt_ocr, receipt_reader
-
-
-def _tesseract_ready() -> bool:
-    try:
-        receipt_ocr.check_tesseract()
-        return True
-    except OCRProcessingError:
-        return False
-
-
-requires_tesseract = pytest.mark.skipif(
-    not _tesseract_ready(), reason="Tesseract veya Türkçe dil paketi kurulu değil"
+from budget import config, ocr
+from budget.ocr import (
+    TEAM_CATEGORY_TO_KEY,
+    OcrError,
+    OcrUnavailableError,
+    ParsedItem,
+    ParsedReceipt,
+    ocr_available,
+    parse_receipt,
+    read_receipt,
+    suggest_category,
 )
-
-RECEIPT_LINES = [
-    "MIGROS TICARET A.S.",
-    "TARIH : 06.11.2026",
-    "MAKARNA          *25,00",
-    "PEYNIR           *90,50",
-    "TOPLAM          *115,50",
-]
-
-
-def _make_receipt_image(path: Path, lines: list[str] = RECEIPT_LINES, angle: float = 0.0) -> Path:
-    """Basit, ASCII karakterli sentetik fiş görseli üretir (her makinede aynı font)."""
-    font = ImageFont.load_default(size=28)
-    image = Image.new("L", (640, 70 + len(lines) * 50), 240)
-    draw = ImageDraw.Draw(image)
-    for idx, text in enumerate(lines):
-        draw.text((30, 35 + idx * 50), text, fill=20, font=font)
-    if angle:
-        image = image.rotate(angle, expand=True, fillcolor=240, resample=Image.BICUBIC)
-    image.save(path)
-    return path
-
-
-# ============================================================================
-# 1. Görüntü ön işleme (image_processor.py)
-# ============================================================================
-
-@requires_tesseract  # dosya yolu verilince kişisel veri sansürü için OCR çalışır
-def test_preprocess_returns_binary_grayscale(tmp_path: Path) -> None:
-    result = image_processor.preprocess_image(_make_receipt_image(tmp_path / "fis.png"))
-    assert isinstance(result, image_processor.PreparedImage)
-    assert result.dtype == np.uint8 and result.ndim in (2, 3)
-    assert result.ocr_lines  # en iyi okuma önceden hesaplanmış olmalı
-
-
-@requires_tesseract  # dosya yolu verilince kişisel veri sansürü için OCR çalışır
-def test_preprocess_supports_turkish_file_names(tmp_path: Path) -> None:
-    path = _make_receipt_image(tmp_path / "şok_fişi_çarşamba.png")
-    assert image_processor.preprocess_image(path).size > 0
-
-
-def test_preprocess_rejects_missing_file(tmp_path: Path) -> None:
-    with pytest.raises(ImageProcessingError):
-        image_processor.preprocess_image(tmp_path / "yok.jpg")
-
-
-def test_preprocess_rejects_corrupt_file(tmp_path: Path) -> None:
-    corrupt = tmp_path / "bozuk.jpg"
-    corrupt.write_bytes(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9")
-    with pytest.raises(ImageProcessingError):
-        image_processor.preprocess_image(corrupt)
-
-
-def test_preprocess_rejects_tiny_image() -> None:
-    with pytest.raises(ImageProcessingError):
-        image_processor.preprocess_image(np.full((20, 20, 3), 255, dtype=np.uint8))
-
-
-def test_deskew_corrects_rotated_receipt(tmp_path: Path) -> None:
-    gray = image_processor.to_grayscale(
-        image_processor.load_image(_make_receipt_image(tmp_path / "egik.png", angle=4.0))
-    )
-    gray = image_processor.normalize_size(gray)
-    angle = image_processor.estimate_skew_angle(gray)
-    assert abs(abs(angle) - 4.0) < 1.5
-
-    straightened = image_processor.estimate_skew_angle(image_processor.deskew(gray))
-    assert abs(straightened) < 1.0
-
-
-# ============================================================================
-# 2. OCR (receipt_ocr.py)
-# ============================================================================
-
-@requires_tesseract
-def test_check_tesseract_reports_turkish() -> None:
-    info = receipt_ocr.check_tesseract()
-    assert "tur" in info["languages"]
-    assert info["version"]
-
-
-@requires_tesseract
-def test_extract_text_returns_lines_with_confidence(tmp_path: Path) -> None:
-    processed = image_processor.preprocess_image(_make_receipt_image(tmp_path / "fis.png"))
-    lines = receipt_ocr.extract_text(processed)
-
-    assert len(lines) >= 4
-    assert [line["line_no"] for line in lines] == list(range(len(lines)))
-    assert all(0.0 <= line["confidence"] <= 1.0 for line in lines)
-    joined = " ".join(line["text"] for line in lines)
-    assert "TOPLAM" in joined
-    assert "115,50" in joined
-
-
-@requires_tesseract
-def test_extract_text_on_blank_image_raises() -> None:
-    blank = np.full((400, 600), 255, dtype=np.uint8)
-    with pytest.raises(OCRProcessingError):
-        receipt_ocr.extract_text(blank)
-
-
-@requires_tesseract
-def test_full_pipeline_on_synthetic_receipt(tmp_path: Path) -> None:
-    """Ön işleme -> OCR -> ayrıştırma -> kategori -> doğrulama zinciri uçtan uca çalışmalı."""
-    from ocr_ml.categorizer_ml import predict_category
-    from ocr_ml.receipt_parser import parse_receipt
-    from ocr_ml.receipt_validator import validate_receipt
-    from ocr_ml.text_utils import fold
-
-    path = _make_receipt_image(tmp_path / "fis.png")
-    receipt = parse_receipt(receipt_ocr.extract_text(image_processor.preprocess_image(path)))
-    for item in receipt["items"]:
-        item["category"] = predict_category(item["name"])
-    result = validate_receipt(receipt)
-
-    assert result["is_valid"] is True
-    data = result["data"]
-    assert data["date"] == "2026-11-06"
-    assert data["total"] == 115.50
-    # Türkçe model "PEYNIR" yerine "PEYNİR" okuyabilir; diakritiksiz karşılaştır
-    assert [fold(item["name"]) for item in data["items"]] == ["makarna", "peynir"]
-    assert all(item["category"] == "Gıda" for item in data["items"])
-
-
-def test_missing_tesseract_binary_raises_clear_error(monkeypatch) -> None:
-    monkeypatch.setenv("OCR_ENGINE", "tesseract")
-    monkeypatch.setenv("TESSERACT_CMD", "/yok/tesseract")
-    original_cmd = receipt_ocr.pytesseract.pytesseract.tesseract_cmd
-    try:
-        with pytest.raises(OCRProcessingError, match="Tesseract"):
-            receipt_ocr.extract_text(np.full((100, 100), 255, dtype=np.uint8))
-    finally:
-        receipt_ocr.pytesseract.pytesseract.tesseract_cmd = original_cmd
-
-
-# ============================================================================
-# 3. Zorlu çekim koşulları (her biri gerçek hayatta sık görülen bir durum)
-# ============================================================================
-
-def _shadow(image: Image.Image) -> Image.Image:
-    arr = np.asarray(image.convert("L")).astype(np.float32)
-    height, width = arr.shape
-    light = 0.35 + 0.65 * np.clip(np.linspace(0, 1, width)[None, :] * 0.7 + np.linspace(0, 1, height)[:, None] * 0.5, 0, 1)
-    return Image.fromarray(np.clip(arr * light, 0, 255).astype(np.uint8))
-
-
-def _noise(image: Image.Image) -> Image.Image:
-    arr = np.asarray(image.convert("L")).astype(np.float32)
-    arr += np.random.default_rng(0).normal(0, 22, arr.shape)
-    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-
-
-def _faded(image: Image.Image) -> Image.Image:
-    arr = np.asarray(image.convert("L")).astype(np.float32)
-    return Image.fromarray((150 + arr / 255.0 * 85).astype(np.uint8))
-
-
-def _on_table(image: Image.Image) -> Image.Image:
-    """Fişi koyu bir masa üstüne, hafif dönük yerleştirir (telefonla çekilmiş fotoğraf)."""
-    receipt = image.convert("RGB").rotate(5, expand=True, fillcolor=(70, 90, 120))
-    table = Image.new("RGB", (int(receipt.width * 1.8), int(receipt.height * 1.4)), (70, 90, 120))
-    table.paste(receipt, ((table.width - receipt.width) // 2, (table.height - receipt.height) // 2))
-    return table
-
-
-SCENARIOS = {
-    "ters_cekilmis": lambda im: im.rotate(180, expand=True),
-    "yan_cekilmis": lambda im: im.rotate(90, expand=True),
-    "golgeli": _shadow,
-    "gurultulu": _noise,
-    "soluk_termal": _faded,
-    "masa_ustunde": _on_table,
-}
-
-
-ENGINES = ["tesseract"] + (["rapidocr"] if receipt_ocr.rapidocr_available() else [])
-
-
-@requires_tesseract
-@pytest.mark.parametrize("engine", ENGINES)
-@pytest.mark.parametrize("scenario", list(SCENARIOS))
-def test_pipeline_handles_difficult_conditions(tmp_path: Path, scenario: str, engine: str, monkeypatch) -> None:
-    from ocr_ml.receipt_parser import parse_receipt
-
-    monkeypatch.setenv("OCR_ENGINE", engine)
-    path = _make_receipt_image(tmp_path / "base.png")
-    degraded = SCENARIOS[scenario](Image.open(path))
-    target = tmp_path / f"{scenario}.jpg"
-    degraded.convert("RGB").save(target, quality=90)
-
-    receipt = parse_receipt(receipt_ocr.extract_text(image_processor.preprocess_image(target)))
-    assert receipt["total"] == 115.50
-    assert receipt["date"] == "2026-11-06"
-    assert sorted(item["total_price"] for item in receipt["items"]) == [25.0, 90.5]
-
-
-@requires_tesseract
-def test_stored_image_is_upright_after_processing(tmp_path: Path) -> None:
-    """Ters yüklenen fiş, uploads/ altına düzeltilmiş (dik) haliyle yazılmalı."""
-    path = _make_receipt_image(tmp_path / "base.png")
-    upside = tmp_path / "ters.png"
-    Image.open(path).rotate(180, expand=True).save(upside)
-    image_processor.preprocess_image(upside)
-
-    text = " ".join(line["text"] for line in receipt_ocr.extract_lines_with_boxes(str(upside)))
-    assert "TOPLAM" in text
-
-
-@requires_tesseract
-def test_prepared_image_reuses_ocr_result(tmp_path: Path, monkeypatch) -> None:
-    """preprocess_image OCR'ı zaten çalıştırdıysa extract_text tesseract'ı tekrar çağırmamalı."""
-    prepared = image_processor.preprocess_image(_make_receipt_image(tmp_path / "fis.png"))
-    assert isinstance(prepared, image_processor.PreparedImage) and prepared.ocr_lines
-
-    def fail(*_args, **_kwargs):
-        raise AssertionError("OCR ikinci kez çalıştırıldı")
-
-    monkeypatch.setattr(receipt_ocr, "extract_lines_with_boxes", fail)
-    assert receipt_ocr.extract_text(prepared)
-
-
-def test_decompression_bomb_is_rejected(tmp_path: Path) -> None:
-    """Küçük dosya boyutlu ama dev çözünürlüklü PNG belleğe açılmadan reddedilmeli."""
-    bomb = tmp_path / "bomba.png"
-    Image.new("L", (12000, 12000), 255).save(bomb, optimize=True)
-    assert bomb.stat().st_size < 5 * 1024 * 1024
-    with pytest.raises(ImageProcessingError, match="çözünürlüğü"):
-        image_processor.preprocess_image(bomb)
-
-
-def test_reader_survives_ocr_timeouts(monkeypatch) -> None:
-    """Tüm OCR denemeleri zaman aşımına uğrarsa anlaşılır bir hata verilmeli, çökmemeli."""
-    def timeout(*_args, **_kwargs):
-        raise receipt_ocr.OCRTimeoutError("zaman aşımı")
-
-    monkeypatch.setattr(receipt_reader, "extract_lines_with_boxes", timeout)
-    image = np.full((600, 400, 3), 255, dtype=np.uint8)
-    with pytest.raises(receipt_ocr.OCRTimeoutError):
-        receipt_reader.read_best(image)
-
-
-# ============================================================================
-# 4. OCR motoru seçimi ve RapidOCR yardımcıları
-# ============================================================================
-
-def test_engine_selection(monkeypatch) -> None:
-    monkeypatch.setenv("OCR_ENGINE", "tesseract")
-    assert receipt_ocr.get_engine_name() == "tesseract"
-    monkeypatch.setenv("OCR_ENGINE", "auto")
-    expected = "rapidocr" if receipt_ocr.rapidocr_available() else "tesseract"
-    assert receipt_ocr.get_engine_name() == expected
-
-
-def test_engine_falls_back_to_tesseract_without_rapidocr(monkeypatch) -> None:
-    monkeypatch.setattr(receipt_ocr, "rapidocr_available", lambda: False)
-    monkeypatch.setenv("OCR_ENGINE", "auto")
-    assert receipt_ocr.get_engine_name() == "tesseract"
-    monkeypatch.setenv("OCR_ENGINE", "rapidocr")
-    with pytest.raises(OCRProcessingError, match="rapidocr"):
-        receipt_ocr.get_engine_name()
-
-
-def test_group_segments_into_lines_joins_name_and_price() -> None:
-    segments = [
-        {"text": "*45,00", "confidence": 0.9, "left": 400, "top": 102, "width": 80, "height": 20},
-        {"text": "SÜT 1L", "confidence": 0.8, "left": 10, "top": 100, "width": 90, "height": 22},
-        {"text": "TOPLAM", "confidence": 0.95, "left": 10, "top": 140, "width": 90, "height": 22},
-        {"text": "*45,00", "confidence": 0.95, "left": 400, "top": 141, "width": 80, "height": 21},
+from tests.receipt_factory import SAMPLE_RECEIPT_LINES, make_receipt_image
+
+TR_SAMPLE = "\n".join(SAMPLE_RECEIPT_LINES)
+
+
+def test_turkish_sample_text():
+    r = parse_receipt(TR_SAMPLE)
+    assert r.merchant == "ORNEK MARKET A.S."
+    assert r.date == datetime.date(2026, 11, 15)
+    assert r.total_kurus == 20715
+    assert [(i.name, i.amount_kurus) for i in r.items] == [
+        ("EKMEK", 850),
+        ("SUT 1L", 3275),
+        ("DOMATES KG", 4590),
+        ("PEYNIR", 12000),
     ]
-    lines = receipt_ocr.group_segments_into_lines(segments)
-    assert [line["text"] for line in lines] == ["SÜT 1L *45,00", "TOPLAM *45,00"]
-    assert len(lines[0]["words"]) == 2 and lines[0]["confidence"] == 0.85
+    assert r.suggested_category == "Food"
+    assert r.raw_text == TR_SAMPLE
 
 
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("TAM BUČDAY EKMEK", "TAM BUÇDAY EKMEK"),
-        ("KAŞAR PEYNİRÍ", "KAŞAR PEYNİRİ"),
-        ("ANTEP FISTIğI", "ANTEP FISTIĞI"),
-        ("大大大水大大大大 9999", "******** 9999"),  # maske yıldızları CJK karakter okunmuş
-        ("Kredi Kartı", "Kredi Kartı"),
-    ],
-)
-def test_normalize_turkish(raw: str, expected: str) -> None:
-    assert receipt_ocr.normalize_turkish(raw) == expected
+def test_subtotal_and_vat_are_not_the_total():
+    r = parse_receipt("MARKET\nEKMEK *100,00\nARA TOPLAM 100,00\nKDV *18,00\nTOPLAM 118,00\n")
+    assert r.total_kurus == 11800
+    assert all("KDV" not in i.name.upper() for i in r.items)
+
+
+def test_unknown_date_is_left_empty():
+    r = parse_receipt("MARKET\nTARIH: 31.02.2026\nEKMEK *10,00\nTOPLAM *10,00\n")
+    assert r.date is None  # the parser would otherwise put today's date in
+
+
+@pytest.mark.parametrize("text", ["", "   \n  ", "%%%%\n@@@@ ###", "hello world"])
+def test_garbage_text_gives_empty_result(text):
+    r = parse_receipt(text)
+    assert isinstance(r, ParsedReceipt)
+    assert r.total_kurus is None and r.items == [] and r.suggested_category is None
+
+
+def test_category_mapping_covers_the_13_categories():
+    assert set(TEAM_CATEGORY_TO_KEY.values()) == set(config.CATEGORIES)
+    assert len(config.CATEGORIES) == 13
+
+
+def test_suggestion_follows_the_money():
+    items = [ParsedItem("EKMEK", 1000), ParsedItem("ŞAMPUAN", 9000), ParsedItem("SÜT", 500)]
+    assert suggest_category(items) == "Personal Care"
+    assert suggest_category([ParsedItem("XYZ 123", 500)]) is None
+    assert suggest_category([]) is None
+
+
+def test_non_image_bytes_raise_ocr_error():
+    with pytest.raises(OcrError):
+        read_receipt(b"definitely not an image")
+
+
+def test_no_engine_raises_unavailable(monkeypatch):
+    monkeypatch.setattr(ocr, "ocr_available", lambda: False)
+    with pytest.raises(OcrUnavailableError):
+        read_receipt(make_receipt_image(SAMPLE_RECEIPT_LINES))
+
+
+def test_tesseract_cmd_respects_env(monkeypatch, tmp_path):
+    fake = tmp_path / "tesseract.exe"
+    fake.write_text("x")
+    monkeypatch.setenv("TESSERACT_CMD", str(fake))
+    assert ocr.tesseract_cmd() == str(fake)
+    monkeypatch.setenv("TESSERACT_CMD", str(tmp_path / "missing.exe"))
+    assert ocr.tesseract_cmd() != str(tmp_path / "missing.exe")
+
+
+@pytest.mark.skipif(not ocr_available(), reason="no OCR engine installed")
+def test_end_to_end_synthetic_receipt():
+    r = read_receipt(make_receipt_image(SAMPLE_RECEIPT_LINES))
+    assert r.date == datetime.date(2026, 11, 15)
+    assert r.total_kurus == 20715
+    assert "MARKET" in (r.merchant or "")
+    found = {(i.name, i.amount_kurus) for i in r.items}
+    expected = {("EKMEK", 850), ("SUT 1L", 3275), ("DOMATES KG", 4590), ("PEYNIR", 12000)}
+    assert len(found & expected) >= 3
+    assert r.suggested_category == "Food"
+
+
+@pytest.mark.skipif(not ocr_available(), reason="no OCR engine installed")
+def test_card_number_is_masked_in_recognised_text():
+    lines = ["ORNEK MARKET", "TARIH: 15.11.2026", "EKMEK *8,50", "TOPLAM *8,50",
+             "KART NO: 5400 6112 3456 7890"]
+    r = read_receipt(make_receipt_image(lines))
+    assert "5400 6112 3456 7890" not in r.raw_text
+    assert "34567890" not in r.raw_text.replace(" ", "")

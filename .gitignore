@@ -4,6 +4,7 @@ uploads/*
 
 # Virtual environments
 .venv/
+.venv-*/
 venv/
 env/
 
@@ -28,3 +29,8 @@ __pycache__/
 
 # OS generated files
 .DS_Store
+
+# Runtime data and local Streamlit configuration
+/data/
+*.sqlite3-*
+.streamlit/secrets.toml
