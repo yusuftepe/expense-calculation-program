@@ -1,0 +1,9 @@
+{
+  "tests/test_ocr.py::test_turkish_sample": true,
+  "tests/test_ocr.py::test_english_sample": true,
+  "tests/test_ocr.py::test_kdv_not_total_or_item": true,
+  "tests/test_ocr.py::test_invalid_date_then_valid": true,
+  "tests/test_ocr.py::test_quantity_lines_skipped": true,
+  "tests/test_ocr.py::test_tesseract_cmd_env_missing_file": true,
+  "tests/test_ocr.py::test_ocr_languages": true
+}

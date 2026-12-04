@@ -1,0 +1,39 @@
+[server]
+address = "localhost"
+port = 8501
+headless = true
+maxUploadSize = 10
+enableXsrfProtection = true
+enableStaticServing = true  # serves ./static (the bundled Nunito font) from this computer
+
+[browser]
+gatherUsageStats = false
+serverAddress = "localhost"
+
+[client]
+toolbarMode = "minimal"
+showSidebarNavigation = false
+
+[theme]
+base = "light"
+primaryColor = "#3b5a7f"
+backgroundColor = "#f4f8fc"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#141b2d"
+linkColor = "#3b5a7f"
+font = "Nunito, 'Segoe UI', sans-serif"
+headingFont = "Nunito, 'Segoe UI', sans-serif"
+headingFontWeights = [800, 800, 700, 700, 700, 700]
+baseRadius = "0.7rem"
+buttonRadius = "0.6rem"
+borderColor = "#d8e0ea"
+showWidgetBorder = true
+dataframeBorderColor = "#e3e9f1"
+dataframeHeaderBackgroundColor = "#f3f7fb"
+chartCategoricalColors = ["#3b5a7f", "#7fa7cf", "#e07a7a", "#5fb98a", "#f0b45f", "#a68bc9", "#94a3b8"]
+
+[[theme.fontFaces]]
+family = "Nunito"
+url = "app/static/fonts/Nunito-Variable.ttf"
+weight = "200 1000"
+style = "normal"

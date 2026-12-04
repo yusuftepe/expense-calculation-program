@@ -1,0 +1,183 @@
+from datetime import date
+
+import pytest
+
+from budget import config
+from budget import repository as repo
+from budget.auth import AuthError, authenticate, register_user
+from budget.db import connect
+from budget.repository import ExpenseItem
+
+D = date(2026, 11, 15)
+PNG = b"\x89PNG\r\n\x1a\nfake-but-bytes"
+
+
+# ---------------------------------------------------------------- auth
+
+
+def test_password_is_hashed_not_plain(conn, alice):
+    stored = conn.execute("SELECT password_hash FROM users WHERE id = ?", (alice.id,)).fetchone()[0]
+    assert "password-a1" not in stored
+    assert stored.startswith("$2")  # bcrypt
+
+
+def test_login_success_and_failures(conn, alice):
+    assert authenticate(conn, "alice", "password-a1").id == alice.id
+    assert authenticate(conn, "ALICE", "password-a1").id == alice.id  # case-insensitive username
+    with pytest.raises(AuthError):
+        authenticate(conn, "alice", "wrong-password")
+    with pytest.raises(AuthError):
+        authenticate(conn, "nobody", "password-a1")
+
+
+def test_duplicate_username_rejected(conn, alice):
+    with pytest.raises(AuthError, match="taken"):
+        register_user(conn, "Alice", "Other", "password-x1", "password-x1")
+
+
+@pytest.mark.parametrize(
+    "username, name, pw, confirm, msg",
+    [
+        ("ab", "A", "password1", "password1", "Username"),
+        ("bad name", "A", "password1", "password1", "Username"),
+        ("valid", "", "password1", "password1", "name"),
+        ("valid", "A", "short", "short", "at least"),
+        ("valid", "A", "password1", "password2", "match"),
+    ],
+)
+def test_registration_validation(conn, username, name, pw, confirm, msg):
+    with pytest.raises(AuthError, match=msg):
+        register_user(conn, username, name, pw, confirm)
+
+
+# ---------------------------------------------------------------- isolation
+
+
+def test_accounts_cannot_see_each_others_data(conn, alice, bob):
+    a_exp, _ = repo.add_expense(
+        conn, alice.id, D, "Alice Market", "Food", 1000, [ExpenseItem("Bread", 1000)],
+        receipt_image=PNG, receipt_extension=".png",
+    )
+    repo.add_income(conn, alice.id, D, 50000, "Salary")
+    b_exp, _ = repo.add_expense(conn, bob.id, D, "Bob Store", "Electronics", 2000)
+
+    assert [e.merchant for e in repo.list_expenses(conn, alice.id)] == ["Alice Market"]
+    assert [e.merchant for e in repo.list_expenses(conn, bob.id)] == ["Bob Store"]
+    assert repo.list_incomes(conn, bob.id) == []
+    # Direct lookups by id are scoped too
+    assert repo.get_expense(conn, bob.id, a_exp) is None
+    assert repo.get_receipt(conn, bob.id, a_exp) is None
+    assert repo.get_expense_items(conn, bob.id, a_exp) == []
+    assert repo.list_items_in_range(conn, bob.id, D, date(2026, 12, 1)) == []
+    assert repo.sum_expenses(conn, bob.id, D, date(2026, 12, 1)) == 2000
+    assert repo.sum_incomes(conn, bob.id, D, date(2026, 12, 1)) == 0
+    # Bob cannot delete Alice's records
+    assert repo.delete_expense(conn, bob.id, a_exp) is False
+    assert repo.get_expense(conn, alice.id, a_exp) is not None
+    assert repo.get_receipt(conn, alice.id, a_exp).path.exists()
+
+
+def test_receipt_photos_stored_per_user(conn, alice, bob):
+    a_exp, _ = repo.add_expense(conn, alice.id, D, "M", "Food", 100, receipt_image=PNG,
+                                receipt_extension=".png")
+    receipt = repo.get_receipt(conn, alice.id, a_exp)
+    assert receipt.path.parent == config.receipts_dir() / str(alice.id)
+    assert receipt.path.read_bytes() == PNG
+
+
+# ---------------------------------------------------------------- persistence
+
+
+def test_data_persists_after_reconnect(isolated_data_dir):
+    first = connect(config.db_path())
+    user = register_user(first, "carol", "Carol", "password-c3", "password-c3")
+    repo.add_expense(first, user.id, D, "Market", "Food", 4590)
+    repo.add_income(first, user.id, D, 100000, "Salary")
+    first.close()
+
+    second = connect(config.db_path())
+    again = authenticate(second, "carol", "password-c3")
+    assert again.id == user.id
+    assert [e.amount_kurus for e in repo.list_expenses(second, user.id)] == [4590]
+    assert [i.amount_kurus for i in repo.list_incomes(second, user.id)] == [100000]
+    second.close()
+
+
+# ---------------------------------------------------------------- idempotency & delete
+
+
+def test_same_idempotency_key_creates_one_expense(conn, alice):
+    first = repo.add_expense(conn, alice.id, D, "M", "Food", 500, [ExpenseItem("A", 500)],
+                             idempotency_key="k1", receipt_image=PNG, receipt_extension=".png")
+    second = repo.add_expense(conn, alice.id, D, "M", "Food", 500, [ExpenseItem("A", 500)],
+                              idempotency_key="k1", receipt_image=PNG, receipt_extension=".png")
+    assert first == (first[0], True)
+    assert second == (first[0], False)
+    assert len(repo.list_expenses(conn, alice.id)) == 1
+    assert len(list((config.receipts_dir() / str(alice.id)).iterdir())) == 1
+    assert len(repo.get_expense_items(conn, alice.id, first[0])) == 1
+
+
+def test_same_idempotency_key_creates_one_income(conn, alice):
+    assert repo.add_income(conn, alice.id, D, 100, idempotency_key="i1")[1] is True
+    assert repo.add_income(conn, alice.id, D, 100, idempotency_key="i1")[1] is False
+    assert len(repo.list_incomes(conn, alice.id)) == 1
+
+
+def test_delete_expense_removes_items_and_photo(conn, alice):
+    exp_id, _ = repo.add_expense(conn, alice.id, D, "M", "Food", 500, [ExpenseItem("A", 500)],
+                                 receipt_image=PNG, receipt_extension=".png")
+    path = repo.get_receipt(conn, alice.id, exp_id).path
+    assert repo.delete_expense(conn, alice.id, exp_id) is True
+    assert not path.exists()
+    assert conn.execute("SELECT COUNT(*) FROM expense_items").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM receipts").fetchone()[0] == 0
+
+
+def test_delete_income(conn, alice, bob):
+    inc_id, _ = repo.add_income(conn, alice.id, D, 100)
+    assert repo.delete_income(conn, bob.id, inc_id) is False
+    assert repo.delete_income(conn, alice.id, inc_id) is True
+    assert repo.list_incomes(conn, alice.id) == []
+
+
+def test_failed_insert_leaves_no_photo(conn, alice):
+    with pytest.raises(ValueError):
+        repo.add_expense(conn, alice.id, D, "M", "Food", 500, receipt_image=PNG,
+                         receipt_extension=".gif")
+    assert repo.list_expenses(conn, alice.id) == []
+    assert not (config.receipts_dir() / str(alice.id)).exists()
+
+
+# ---------------------------------------------------------------- validation
+
+
+@pytest.mark.parametrize(
+    "kwargs, msg",
+    [
+        (dict(merchant=""), "store"),
+        (dict(merchant="x" * 101), "at most"),
+        (dict(category="Bills"), "category"),
+        (dict(amount_kurus=0), "greater"),
+        (dict(amount_kurus=-5), "greater"),
+        (dict(amount_kurus=12.5), "whole number"),
+        (dict(expense_date=date(1999, 12, 31)), "between"),
+        (dict(items=[ExpenseItem("", 100)]), "product name"),
+        (dict(items=[ExpenseItem("Milk", 0)]), "greater"),
+    ],
+)
+def test_expense_validation(conn, alice, kwargs, msg):
+    args = dict(expense_date=D, merchant="M", category="Food", amount_kurus=100, items=None)
+    args.update(kwargs)
+    with pytest.raises(ValueError, match=msg):
+        repo.add_expense(conn, alice.id, **args)
+
+
+def test_expenses_sorted_newest_first(conn, alice):
+    repo.add_expense(conn, alice.id, date(2026, 11, 1), "Old", "Food", 100)
+    repo.add_expense(conn, alice.id, date(2026, 11, 20), "New", "Food", 100)
+    repo.add_expense(conn, alice.id, date(2026, 11, 10), "Mid", "Food", 100)
+    assert [e.merchant for e in repo.list_expenses(conn, alice.id, category="Food")] == [
+        "New", "Mid", "Old",
+    ]
+    assert repo.list_expenses(conn, alice.id, category="Health") == []
