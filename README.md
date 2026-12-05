@@ -103,6 +103,13 @@ expense-calculation-program/
    ```
    Kökteki `pytest.ini` yalnız `tests/` klasörünü çalıştırır. Streamlit uygulamasının testleri için `smart-expense-analyzer/README.md` dosyasına bakın.
 
+7. **Commit kontrollerini kurun (bir kez):**
+   ```bash
+   pip install pre-commit
+   pre-commit install
+   ```
+   Bundan sonra her commit'te şu kontroller çalışır: `.gitignore`'daki dosyalar (`.venv`, `__pycache__`, `*.sqlite3`…) Git takibine girmemeli, 1 MB'tan büyük dosya eklenmemeli, özel anahtar commit edilmemeli. GitHub Actions (`.github/workflows/ci.yml`) aynı kontrolleri ve iki test paketini her PR'da ve `main`'e her push'ta çalıştırır. Dosyaları GitHub web arayüzünden yüklemeyin: web yüklemesi `.gitignore`'u dikkate almaz.
+
 ## Backend Endpoint Tablosu (`backend/main.py`)
 
 | Method | Endpoint | Açıklama | Şablon / Yanıt |

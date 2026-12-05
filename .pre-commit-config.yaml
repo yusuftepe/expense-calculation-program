@@ -1,0 +1,23 @@
+# Kurulum (bir kez):  pip install pre-commit  &&  pre-commit install
+# Elle tum dosyalarda calistirma:  pre-commit run --all-files
+# CI de ayni kontrolleri calistirir (.github/workflows/ci.yml).
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: ["--maxkb=1024", "--enforce-all"]
+      - id: detect-private-key
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-yaml
+      - id: check-toml
+
+  - repo: local
+    hooks:
+      - id: no-tracked-ignored-files
+        name: .gitignore'daki dosyalar Git takibinde olmamali
+        entry: python scripts/check_tracked_ignored.py
+        language: python
+        pass_filenames: false
+        always_run: true
