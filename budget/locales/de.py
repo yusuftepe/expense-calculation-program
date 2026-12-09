@@ -212,6 +212,8 @@ STRINGS: dict[str, str] = {
     "budgets_saved": "Budgetlimits gespeichert.",
     "budget_exceeded": "Budget für {category} überschritten: {spent} von {limit} ausgegeben.",
     "err_budget_invalid": "Bitte geben Sie ein gültiges Limit ein (0 oder mehr).",
+    "err_whole_amount": "Beträge in {currency} müssen ganze Zahlen ohne Nachkommastellen sein (zum Beispiel 125).",
+    "err_line_whole": "Position {index} („{name}“): Beträge in {currency} müssen ganze Zahlen ohne Nachkommastellen sein.",
     "err_too_many_attempts": "Zu viele fehlgeschlagene Anmeldeversuche. Bitte versuchen Sie es in {seconds} Sekunden erneut.",
     "rates_heading": "Wechselkurse",
     "rates_source_tcmb": "Quelle: Zentralbank der Republik Türkei (TCMB) · aktualisiert {time}",

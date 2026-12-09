@@ -212,6 +212,8 @@ STRINGS: dict[str, str] = {
     "budgets_saved": "Limiti di budget salvati.",
     "budget_exceeded": "Budget superato per {category}: spesi {spent} su {limit}.",
     "err_budget_invalid": "Inserisca un limite valido (0 o più).",
+    "err_whole_amount": "Gli importi in {currency} devono essere numeri interi, senza decimali (ad esempio 125).",
+    "err_line_whole": "Riga articolo {index} ('{name}'): gli importi in {currency} devono essere numeri interi, senza decimali.",
     "err_too_many_attempts": "Troppi tentativi di accesso non riusciti. Riprovi tra {seconds} secondi.",
     "rates_heading": "Tassi di cambio",
     "rates_source_tcmb": "Fonte: Banca centrale della Repubblica di Turchia (TCMB) · aggiornato {time}",

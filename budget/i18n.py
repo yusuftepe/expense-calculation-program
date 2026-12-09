@@ -260,6 +260,8 @@ EN: dict[str, str] = {
     "budgets_saved": "Budget limits saved.",
     "budget_exceeded": "Budget exceeded for {category}: {spent} spent of {limit}.",
     "err_budget_invalid": "Please enter a valid limit (0 or more).",
+    "err_whole_amount": "Amounts in {currency} must be whole numbers, without decimals (for example 125).",
+    "err_line_whole": "Item line {index} ('{name}'): amounts in {currency} must be whole numbers, without decimals.",
     "err_too_many_attempts": "Too many failed login attempts. Please try again in {seconds} seconds.",
     # --- exchange rates (team's TCMB scraper)
     "rates_heading": "Exchange rates",

@@ -19,9 +19,10 @@ from budget.entry import (
     inspect_image,
     items_from_rows,
     resolve_total,
+    to_minor,
 )
 from budget.i18n import AppError
-from budget.money import format_money, to_kurus, to_lira
+from budget.money import format_money, round_to_currency, to_lira
 from budget.timeutil import format_date, greeting_key, now_istanbul
 
 MIN_DATE = date(2000, 1, 1)
@@ -60,11 +61,16 @@ def expense_form(
     default_items: list[tuple[str, int]] | None = None,
     default_category: str | None = None,
 ) -> None:
+    cur = ui.currency()
+    # The selected currency decides the decimals. In yen the OCR values are pre-filled as the
+    # whole numbers the field shows, so nothing hidden (e.g. 125.60) is saved.
+    default_total_kurus = round_to_currency(default_total_kurus, cur)
     items_df = pd.DataFrame(
         {
             ITEM_NAME_COL: pd.Series([n for n, _ in default_items or []], dtype="string"),
             ITEM_AMOUNT_COL: pd.Series(
-                [float(to_lira(a)) for _, a in default_items or []], dtype="float"
+                [float(to_lira(round_to_currency(a, cur))) for _, a in default_items or []],
+                dtype="float",
             ),
         }
     )
@@ -98,7 +104,7 @@ def expense_form(
             step=step,
             format=number_format,
             help=ui.t("total_help"),
-            key=f"{prefix}_total",
+            key=f"{prefix}_{cur}_total",  # new field when the currency changes
         )
         st.markdown(ui.t("item_lines"))
         edited = st.data_editor(
@@ -115,7 +121,7 @@ def expense_form(
                     format=number_format,
                 ),
             },
-            key=f"{prefix}_items",
+            key=f"{prefix}_{cur}_items",
         )
         submitted = st.form_submit_button(ui.t("save_expense"), type="primary", icon=":material/save:")
     if not submitted:
@@ -127,8 +133,8 @@ def expense_form(
             raise AppError("err_expense_date")
         if not merchant.strip():
             raise AppError("err_store_required")
-        items = items_from_rows(edited.to_dict("records"))
-        total_kurus = resolve_total(total, items)
+        items = items_from_rows(edited.to_dict("records"), cur)
+        total_kurus = resolve_total(total, items, cur)
         _, created = repo.add_expense(
             ui.get_conn(),
             user.id,
@@ -153,6 +159,7 @@ def expense_form(
 def income_panel(user, today: date) -> None:
     token = ui.form_token("income")
     st.markdown(f"#### {ui.t('btn_income')}")
+    cur = ui.currency()
     step, number_format = number_settings()
     with st.form(f"income_{token}_form", border=False):
         c1, c2 = st.columns(2)
@@ -171,7 +178,7 @@ def income_panel(user, today: date) -> None:
             value=0.0,
             step=step,
             format=number_format,
-            key=f"income_{token}_amount",
+            key=f"income_{token}_{cur}_amount",  # new field when the currency changes
         )
         description = st.text_input(
             ui.t("description"), placeholder=ui.t("description_placeholder"),
@@ -183,7 +190,7 @@ def income_panel(user, today: date) -> None:
     try:
         if income_date is None:
             raise AppError("err_income_date")
-        kurus = to_kurus(amount)
+        kurus = to_minor(amount, cur)
         _, created = repo.add_income(
             ui.get_conn(), user.id, income_date, kurus, description, idempotency_key=token
         )

@@ -212,6 +212,8 @@ STRINGS: dict[str, str] = {
     "budgets_saved": "Limites de budget enregistrées.",
     "budget_exceeded": "Budget dépassé pour {category} : {spent} dépensés sur {limit}.",
     "err_budget_invalid": "Veuillez saisir une limite valide (0 ou plus).",
+    "err_whole_amount": "Les montants en {currency} doivent être des nombres entiers, sans décimales (par exemple 125).",
+    "err_line_whole": "Ligne d'article {index} (« {name} ») : les montants en {currency} doivent être des nombres entiers, sans décimales.",
     "err_too_many_attempts": "Trop de tentatives de connexion échouées. Veuillez réessayer dans {seconds} secondes.",
     "rates_heading": "Taux de change",
     "rates_source_tcmb": "Source : Banque centrale de la République de Turquie (TCMB) · mis à jour {time}",

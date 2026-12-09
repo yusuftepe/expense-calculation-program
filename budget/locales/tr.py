@@ -212,6 +212,8 @@ STRINGS: dict[str, str] = {
     "budgets_saved": "Bütçe limitleri kaydedildi.",
     "budget_exceeded": "{category} bütçesi aşıldı: {spent} harcandı (limit {limit}).",
     "err_budget_invalid": "Lütfen geçerli bir limit girin (0 veya daha fazla).",
+    "err_whole_amount": "{currency} tutarları kuruşsuz, tam sayı olmalı (örneğin 125).",
+    "err_line_whole": "Ürün satırı {index} ('{name}'): {currency} tutarları kuruşsuz, tam sayı olmalı.",
     "err_too_many_attempts": "Çok fazla hatalı giriş denemesi yapıldı. Lütfen {seconds} saniye sonra tekrar deneyin.",
     "rates_heading": "Döviz kurları",
     "rates_source_tcmb": "Kaynak: Türkiye Cumhuriyet Merkez Bankası (TCMB) · güncelleme {time}",

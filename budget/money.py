@@ -46,6 +46,18 @@ def currency_unit(code: str) -> str:
     return CURRENCIES.get(code, CURRENCIES[DEFAULT_CURRENCY])[2]
 
 
+def round_to_currency(minor: int, code: str = DEFAULT_CURRENCY) -> int:
+    """Round stored minor units (1/100) to what the currency can show: whole yen for JPY.
+
+    Amounts are never converted, so ₺10.25 is still 1025 minor units in yen; this is only used
+    to show it (``format_money``) and to pre-fill yen input fields with a whole number.
+    """
+    if currency_decimals(code) != 0:
+        return int(minor)
+    whole = (Decimal(int(minor)) / 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return int(whole) * 100
+
+
 # lang -> (thousands separator, decimal separator, symbol after the number?)
 NUMBER_STYLES: dict[str, tuple[str, str, bool]] = {
     "en": (",", ".", False),
@@ -67,7 +79,7 @@ def format_money(minor: int, code: str = DEFAULT_CURRENCY, lang: str = "en") -> 
     thousands, decimal_mark, symbol_after = NUMBER_STYLES.get(lang, NUMBER_STYLES["en"])
     sign = "-" if minor < 0 else ""
     if decimals == 0:
-        whole = int((Decimal(abs(int(minor))) / 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        whole = abs(round_to_currency(minor, code)) // 100
         number = f"{whole:,}".replace(",", thousands)
     else:
         major, rest = divmod(abs(int(minor)), 100)

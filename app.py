@@ -8,7 +8,7 @@ ui.init_locale()
 
 st.set_page_config(
     page_title=ui.t("app_name"),
-    page_icon="💰",
+    page_icon="static/favicon.png",
     layout="wide",
     initial_sidebar_state="collapsed",
 )

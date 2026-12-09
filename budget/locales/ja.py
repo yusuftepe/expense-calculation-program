@@ -212,6 +212,8 @@ STRINGS: dict[str, str] = {
     "budgets_saved": "予算の上限を保存しました。",
     "budget_exceeded": "{category}の予算を超えました：{limit}のうち{spent}を支出。",
     "err_budget_invalid": "有効な上限（0 以上）を入力してください。",
+    "err_whole_amount": "{currency} の金額は小数点なしの整数で入力してください（例：125）。",
+    "err_line_whole": "明細行 {index}（「{name}」）：{currency} の金額は小数点なしの整数で入力してください。",
     "err_too_many_attempts": "ログインの失敗が多すぎます。{seconds} 秒後にもう一度お試しください。",
     "rates_heading": "為替レート",
     "rates_source_tcmb": "出典：トルコ共和国中央銀行（TCMB）・更新 {time}",

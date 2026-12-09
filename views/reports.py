@@ -8,6 +8,7 @@ from budget import reports, ui
 from budget import repository as repo
 from budget.config import CATEGORIES
 from budget.i18n import AppError
+from budget.entry import to_minor
 from budget.money import to_kurus, to_lira
 from budget.timeutil import month_bounds, today_istanbul
 
@@ -100,6 +101,7 @@ ui.show_flash()
 limits = repo.list_budgets(conn, user.id, today.year, today.month)
 statuses = {s.category: s for s in reports.budget_status(conn, user.id, today)}
 spent_by_category = dict(breakdown)
+cur = ui.currency()
 step, number_format = (1.0, "%.0f") if ui.decimals() == 0 else (0.01, "%.2f")
 budget_df = pd.DataFrame(
     {
@@ -132,19 +134,27 @@ with st.form("budget_form", border=False):
                 ui.t("col_usage"), min_value=0.0, max_value=100.0, format="%.0f%%"
             ),
         },
-        key="budget_editor",
+        key=f"budget_editor_{cur}",  # new editor when the currency changes
     )
     save_budgets = st.form_submit_button(ui.t("save_budgets"), type="primary",
                                          icon=":material/save:")
 if save_budgets:
     try:
+        changes = {}
         for row in edited_budgets.to_dict("records"):
-            value = row.get("limit")
-            new_limit = 0 if value is None or pd.isna(value) else to_kurus(value)
+            value, old_limit = row.get("limit"), limits.get(row["key"], 0)
+            if value is None or pd.isna(value):
+                new_limit = 0
+            elif to_kurus(value) == old_limit:
+                continue  # untouched: a saved ₺500.50 shown as ¥501 is kept as it is
+            else:
+                new_limit = to_minor(value, cur)
             if new_limit < 0:
                 raise AppError("err_budget_invalid")
-            if new_limit != limits.get(row["key"], 0):
-                repo.set_budget(conn, user.id, row["key"], today.year, today.month, new_limit)
+            if new_limit != old_limit:
+                changes[row["key"]] = new_limit
+        for category, new_limit in changes.items():  # save only if every row is valid
+            repo.set_budget(conn, user.id, category, today.year, today.month, new_limit)
     except ValueError as exc:
         st.error(ui.err(exc))
     else:
