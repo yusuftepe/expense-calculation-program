@@ -8,6 +8,7 @@ import uuid
 from urllib.parse import quote
 
 import streamlit as st
+from streamlit import config as st_config
 
 from budget import config
 from budget.auth import User
@@ -99,6 +100,54 @@ def toggle_mode() -> None:
     new_mode = "day" if is_night() else "night"
     st.session_state[MODE_KEY] = new_mode
     st.query_params["mode"] = new_mode
+
+
+# Streamlit's own theme for each mode. Tables (st.dataframe / st.data_editor) are drawn on a
+# canvas and take their colours only from this theme, never from CSS, so night mode switches it.
+# DAY_THEME must stay equal to [theme] in .streamlit/config.toml (checked by tests/test_tables.py).
+DAY_THEME = {
+    "base": "light",
+    "primaryColor": "#3b5a7f",
+    "backgroundColor": "#f4f8fc",
+    "secondaryBackgroundColor": "#ffffff",
+    "textColor": "#141b2d",
+    "linkColor": "#3b5a7f",
+    "borderColor": "#d8e0ea",
+    "dataframeBorderColor": "#e3e9f1",
+    "dataframeHeaderBackgroundColor": "#e9f0f7",
+}
+NIGHT_THEME = {
+    "base": "dark",
+    "primaryColor": "#7fa7d6",  # selected cell / keyboard focus ring, clearly visible on navy
+    "backgroundColor": "#182333",  # table body: one tone lighter than the page (#111a28)
+    "secondaryBackgroundColor": "#22324a",  # the hovered row is mixed from this colour
+    "textColor": "#e6edf6",
+    "linkColor": "#a9c6e8",
+    "borderColor": "#2a3a52",
+    "dataframeBorderColor": "#26354b",  # thin, low-contrast lines between cells
+    "dataframeHeaderBackgroundColor": "#23344c",  # column headers: a lighter blue-grey
+}
+_THEME_RERUN_KEY = "_theme_rerun"
+
+
+def apply_theme() -> None:
+    """Give Streamlit the theme of the current mode (day or night).
+
+    The theme is a process-wide setting that the browser receives when a run starts, so a change
+    shows after one extra rerun. The flag allows only one such rerun in a row, so two browser
+    tabs in different modes cannot keep rerunning each other.
+    """
+    wanted = NIGHT_THEME if is_night() else DAY_THEME
+    changed = False
+    for name, value in wanted.items():
+        key = f"theme.{name}"
+        if st_config.get_option(key) != value:
+            st_config.set_option(key, value)
+            changed = True
+    if changed and not st.session_state.get(_THEME_RERUN_KEY):
+        st.session_state[_THEME_RERUN_KEY] = True
+        st.rerun()
+    st.session_state.pop(_THEME_RERUN_KEY, None)
 
 
 def lang() -> str:
@@ -363,9 +412,26 @@ h1, h2, h3 { color: var(--bt-ink); letter-spacing: -0.01em; }
   border-bottom: 1px solid var(--bt-line); padding: 0.25rem 0;
 }
 
-/* ---- tables & charts */
-[data-testid="stDataFrame"] { background: #ffffff; border-radius: 0.8rem;
-                              box-shadow: var(--bt-card-shadow); }
+/* ---- tables (st.dataframe / st.data_editor): one shared frame. The cells take their colours
+   from Streamlit's theme (DAY_THEME / NIGHT_THEME), the frame from these rules. */
+[data-testid="stDataFrame"] {
+  background: #ffffff; border: 1px solid var(--bt-line); border-radius: 0.8rem;
+  box-shadow: var(--bt-card-shadow);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+[data-testid="stDataFrame"]:hover { border-color: var(--bt-border); }
+[data-testid="stDataFrame"]:has(:focus-visible) {
+  border-color: var(--bt-primary);
+  box-shadow: 0 0 0 2px var(--bt-primary-soft), var(--bt-card-shadow);
+}
+/* recent records: rows light up softly under the mouse or keyboard focus */
+.st-key-recentcard [data-testid="stHorizontalBlock"] {
+  border-radius: 0.5rem; transition: background-color 0.18s ease;
+}
+.st-key-recentcard [data-testid="stHorizontalBlock"]:hover,
+.st-key-recentcard [data-testid="stHorizontalBlock"]:focus-within { background: #f3f7fb; }
+
+/* ---- charts */
 [data-testid="stPlotlyChart"] { background: #ffffff; border-radius: 1rem;
                                 box-shadow: var(--bt-card-shadow); padding: 0.6rem; }
 </style>
@@ -381,7 +447,7 @@ _MOUNTAINS_NIGHT_SVG = (
 _MOUNTAINS_NIGHT_URI = "data:image/svg+xml;utf8," + quote(_MOUNTAINS_NIGHT_SVG)
 
 # Night mode: same layout and texts, darker palette. Injected after CSS when the mode is night.
-# Tables (st.dataframe / st.data_editor) keep their light look, as agreed.
+# Table cells are coloured by NIGHT_THEME (see apply_theme); only their frame is styled here.
 NIGHT_CSS = """
 <style>
 /* bt-night */
@@ -436,6 +502,9 @@ h1, h2, h3, h4, h5, h6, [data-testid="stMarkdownContainer"], [data-testid="stWid
 .bt-card.today { background: transparent; }
 .bt-pill { background: #22324a; color: #a9c6e8; }
 [data-testid="stPlotlyChart"] { background: var(--bt-night-card); }
+[data-testid="stDataFrame"] { background: var(--bt-night-card); }
+.st-key-recentcard [data-testid="stHorizontalBlock"]:hover,
+.st-key-recentcard [data-testid="stHorizontalBlock"]:focus-within { background: #1c2a3d; }
 [data-testid="stPopoverBody"], div[data-baseweb="popover"] > div {
   background: var(--bt-night-card) !important; color: var(--bt-ink);
 }
@@ -670,6 +739,26 @@ def pill(text: str) -> str:
 def amount_html(value: str, incoming: bool) -> str:
     css = "bt-amount-in" if incoming else "bt-amount-out"
     return f'<span class="{css}">{html.escape(value)}</span>'
+
+
+# Shared table look: a little more room per row than Streamlit's default (35 px).
+TABLE_ROW_HEIGHT = 38
+
+
+def data_table(frame, right: tuple[str, ...] = ()) -> None:
+    """Read-only table in the shared style: text left, the ``right`` columns (amounts, ranks)
+    right-aligned. Sorting, search and download keep working as in a plain st.dataframe.
+    (Streamlit's grid always draws header text on the left; only the cells follow alignment.)"""
+    st.dataframe(
+        frame,
+        hide_index=True,
+        width="stretch",
+        row_height=TABLE_ROW_HEIGHT,
+        column_config={
+            col: st.column_config.Column(alignment="right" if col in right else "left")
+            for col in frame.columns
+        },
+    )
 
 
 def style_chart(fig) -> None:

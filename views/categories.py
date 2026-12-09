@@ -53,6 +53,6 @@ table = pd.DataFrame(
         ui.t("col_amount"): [ui.money(e.amount_kurus) for e in expenses],
     }
 )
-st.dataframe(table, hide_index=True, width="stretch")
+ui.data_table(table, right=(ui.t("col_amount"),))
 total = sum(e.amount_kurus for e in expenses)
 st.caption(ui.t("count_total", count=len(expenses), amount=ui.money(total)))

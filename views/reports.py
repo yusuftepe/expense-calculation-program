@@ -63,7 +63,7 @@ items = reports.top_items(conn, user.id, start, end, limit=5)
 if not items:
     st.info(ui.t("no_item_lines"))
 else:
-    st.dataframe(
+    ui.data_table(
         pd.DataFrame(
             {
                 ui.t("col_rank"): range(1, len(items) + 1),
@@ -71,8 +71,7 @@ else:
                 ui.t("col_total_spent"): [ui.money(v) for _, v in items],
             }
         ),
-        hide_index=True,
-        width="stretch",
+        right=(ui.t("col_rank"), ui.t("col_total_spent")),
     )
 
 st.subheader(ui.t("top_stores"))
@@ -80,7 +79,7 @@ merchants = reports.top_merchants(conn, user.id, start, end)
 if not merchants:
     st.info(ui.t("no_expenses_month"))
 else:
-    st.dataframe(
+    ui.data_table(
         pd.DataFrame(
             {
                 ui.t("col_rank"): range(1, len(merchants) + 1),
@@ -88,8 +87,7 @@ else:
                 ui.t("col_total_spent"): [ui.money(v) for _, v in merchants],
             }
         ),
-        hide_index=True,
-        width="stretch",
+        right=(ui.t("col_rank"), ui.t("col_total_spent")),
     )
 
 # ---------------------------------------------------------------- monthly budget limits
@@ -120,16 +118,17 @@ with st.form("budget_form", border=False):
         hide_index=True,
         width="stretch",
         num_rows="fixed",
+        row_height=ui.TABLE_ROW_HEIGHT,
         disabled=["category", "spent", "remaining", "usage"],
         column_config={
             "key": None,
-            "category": st.column_config.TextColumn(ui.t("col_category")),
+            "category": st.column_config.TextColumn(ui.t("col_category"), alignment="left"),
             "limit": st.column_config.NumberColumn(
                 ui.t("col_budget_limit", symbol=ui.symbol()), min_value=0.0, step=step,
-                format=number_format,
+                format=number_format, alignment="right",
             ),
-            "spent": st.column_config.TextColumn(ui.t("col_spent")),
-            "remaining": st.column_config.TextColumn(ui.t("col_remaining")),
+            "spent": st.column_config.TextColumn(ui.t("col_spent"), alignment="right"),
+            "remaining": st.column_config.TextColumn(ui.t("col_remaining"), alignment="right"),
             "usage": st.column_config.ProgressColumn(
                 ui.t("col_usage"), min_value=0.0, max_value=100.0, format="%.0f%%"
             ),

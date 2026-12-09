@@ -26,6 +26,9 @@ pages = [
 ]
 
 navigation = st.navigation(pages, position="hidden")
+# Day/night colours for Streamlit itself, incl. the tables. After st.navigation, so the extra
+# rerun it may need stays on the page the URL asked for (e.g. /categories?mode=night).
+ui.apply_theme()
 ui.inject_css()
 ui.render_top_bar()
 navigation.run()

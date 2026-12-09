@@ -29,7 +29,7 @@ buttonRadius = "0.6rem"
 borderColor = "#d8e0ea"
 showWidgetBorder = true
 dataframeBorderColor = "#e3e9f1"
-dataframeHeaderBackgroundColor = "#f3f7fb"
+dataframeHeaderBackgroundColor = "#e9f0f7"
 chartCategoricalColors = ["#3b5a7f", "#7fa7cf", "#e07a7a", "#5fb98a", "#f0b45f", "#a68bc9", "#94a3b8"]
 
 [[theme.fontFaces]]

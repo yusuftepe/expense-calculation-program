@@ -112,13 +112,16 @@ def expense_form(
             num_rows="dynamic",
             hide_index=True,
             width="stretch",
+            row_height=ui.TABLE_ROW_HEIGHT,
             column_config={
-                ITEM_NAME_COL: st.column_config.TextColumn(ui.t("col_product"), max_chars=200),
+                ITEM_NAME_COL: st.column_config.TextColumn(ui.t("col_product"), max_chars=200,
+                                                           alignment="left"),
                 ITEM_AMOUNT_COL: st.column_config.NumberColumn(
                     ui.t("item_amount_col", symbol=ui.symbol()),
                     min_value=0.0,
                     step=step,
                     format=number_format,
+                    alignment="right",
                 ),
             },
             key=f"{prefix}_{cur}_items",

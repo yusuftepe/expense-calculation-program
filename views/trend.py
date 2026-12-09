@@ -76,11 +76,10 @@ st.caption(
 
 st.subheader(ui.t("top_stores"))
 merchants = reports.top_merchants(conn, user.id)
-st.dataframe(
+ui.data_table(
     pd.DataFrame({
         ui.t("col_store"): [name for name, _ in merchants],
         ui.t("col_total_spent"): [ui.money(amount) for _, amount in merchants],
     }),
-    hide_index=True,
-    width="stretch",
+    right=(ui.t("col_total_spent"),),
 )

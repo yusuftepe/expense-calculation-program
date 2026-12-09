@@ -50,7 +50,7 @@ if not expenses:
     st.info(ui.t("no_expenses_on", date=format_date(day)))
     st.stop()
 
-st.dataframe(
+ui.data_table(
     pd.DataFrame(
         {
             ui.t("col_expense_date"): [format_date(e.expense_date) for e in expenses],
@@ -59,8 +59,7 @@ st.dataframe(
             ui.t("col_amount"): [ui.money(e.amount_kurus) for e in expenses],
         }
     ),
-    hide_index=True,
-    width="stretch",
+    right=(ui.t("col_amount"),),
 )
 st.caption(
     ui.t("count_total", count=len(expenses),
