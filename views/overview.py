@@ -22,24 +22,27 @@ from budget.entry import (
 )
 from budget.i18n import AppError
 from budget.money import format_money, to_kurus, to_lira
-from budget.timeutil import format_date, greeting_key, now_istanbul
+from budget.timeutil import month_bounds, format_date, greeting_key, now_istanbul
 
 MIN_DATE = date(2000, 1, 1)
 RECENT_LIMIT = 10
 
 
 def number_settings() -> tuple[float, str]:
-    """Step and display format for amount inputs in the selected currency."""
-    return (1.0, "%.0f") if ui.decimals() == 0 else (0.01, "%.2f")
+    return 0.01, "%.2f"
 
 
 def set_mode(mode: str | None) -> None:
     st.session_state["entry_mode"] = mode
+    st.session_state.pop("editing", None)
+    st.session_state.pop("confirm_total", None)
     if mode != "scan":
         st.session_state.pop("scan_ocr", None)
 
 
-def finish_entry(message: str, token_name: str) -> None:
+def finish_entry(message: str, token_name: str, day: date) -> None:
+    st.session_state["report_period"] = day.replace(day=1)
+    st.session_state.pop("overview_month", None)
     ui.rotate_token(token_name)
     set_mode(None)
     ui.flash(message)
@@ -59,6 +62,7 @@ def expense_form(
     default_total_kurus: int = 0,
     default_items: list[tuple[str, int]] | None = None,
     default_category: str | None = None,
+    original: repo.Expense | None = None,
 ) -> None:
     items_df = pd.DataFrame(
         {
@@ -91,7 +95,7 @@ def expense_form(
             ui.t("store_name"), value=default_merchant, max_chars=100, key=f"{prefix}_merchant"
         )
         total = st.number_input(
-            ui.t("total_amount", symbol=ui.symbol()),
+            ui.t("total_amount", symbol="₺"),
             min_value=0.0,
             max_value=100_000_000.0,
             value=float(to_lira(default_total_kurus)),
@@ -109,7 +113,7 @@ def expense_form(
             column_config={
                 ITEM_NAME_COL: st.column_config.TextColumn(ui.t("col_product"), max_chars=200),
                 ITEM_AMOUNT_COL: st.column_config.NumberColumn(
-                    ui.t("item_amount_col", symbol=ui.symbol()),
+                    ui.t("item_amount_col", symbol="₺"),
                     min_value=0.0,
                     step=step,
                     format=number_format,
@@ -129,14 +133,21 @@ def expense_form(
             raise AppError("err_store_required")
         items = items_from_rows(edited.to_dict("records"))
         total_kurus = resolve_total(total, items)
+        item_total = sum(item.amount_kurus for item in items)
+        if items and total_kurus != item_total:
+            signature = (prefix, total_kurus, tuple(items), merchant, category, expense_date)
+            if st.session_state.get("confirm_total") != signature:
+                st.session_state["confirm_total"] = signature
+                st.warning(ui.t("confirm_total", total=format_money(total_kurus),
+                                items=format_money(item_total)))
+                return
+        st.session_state.pop("confirm_total", None)
+        if original:
+            repo.update_expense(ui.get_conn(), user.id, original, expense_date, merchant,
+                                category, total_kurus, items, st.session_state["editing"][1])
+            finish_entry(ui.t("updated"), token_name, expense_date)
         _, created = repo.add_expense(
-            ui.get_conn(),
-            user.id,
-            expense_date,
-            merchant,
-            category,
-            total_kurus,
-            items,
+            ui.get_conn(), user.id, expense_date, merchant, category, total_kurus, items,
             idempotency_key=ui.form_token(token_name),
         )
     except ValueError as exc:
@@ -147,35 +158,35 @@ def expense_form(
         if created
         else ui.t("expense_already_saved")
     )
-    finish_entry(message, token_name)
+    finish_entry(message, token_name, expense_date)
 
 
-def income_panel(user, today: date) -> None:
+def income_panel(user, today: date, original=None) -> None:
     token = ui.form_token("income")
-    st.markdown(f"#### {ui.t('btn_income')}")
+    st.subheader(ui.t("edit") if original else ui.t("btn_income"))
     step, number_format = number_settings()
     with st.form(f"income_{token}_form", border=False):
         c1, c2 = st.columns(2)
         income_date = c1.date_input(
             ui.t("income_date"),
-            value=today,
+            value=original.income_date if original else today,
             min_value=MIN_DATE,
             max_value=today,
             format="DD.MM.YYYY",
             key=f"income_{token}_date",
         )
         amount = c2.number_input(
-            ui.t("amount", symbol=ui.symbol()),
+            ui.t("amount", symbol="₺"),
             min_value=0.0,
             max_value=100_000_000.0,
-            value=0.0,
+            value=float(to_lira(original.amount_kurus)) if original else 0.0,
             step=step,
             format=number_format,
             key=f"income_{token}_amount",
         )
         description = st.text_input(
             ui.t("description"), placeholder=ui.t("description_placeholder"),
-            max_chars=200, key=f"income_{token}_desc",
+            value=original.description if original else "", max_chars=200, key=f"income_{token}_desc",
         )
         submitted = st.form_submit_button(ui.t("save_income"), type="primary", icon=":material/save:")
     if not submitted:
@@ -184,6 +195,9 @@ def income_panel(user, today: date) -> None:
         if income_date is None:
             raise AppError("err_income_date")
         kurus = to_kurus(amount)
+        if original:
+            repo.update_income(ui.get_conn(), user.id, original, income_date, kurus, description)
+            finish_entry(ui.t("updated"), "income", income_date)
         _, created = repo.add_income(
             ui.get_conn(), user.id, income_date, kurus, description, idempotency_key=token
         )
@@ -192,7 +206,7 @@ def income_panel(user, today: date) -> None:
         return
     finish_entry(
         ui.t("income_saved", amount=ui.money(kurus)) if created else ui.t("income_already_saved"),
-        "income",
+        "income", income_date,
     )
 
 
@@ -289,23 +303,42 @@ def scan_panel(user, today: date) -> None:
 # ------------------------------------------------------------------ recent records
 
 
-def recent_records(user) -> None:
+def begin_edit(record, items=None):
+    set_mode("edit")
+    ui.rotate_token("income" if isinstance(record, repo.Income) else "edit")
+    st.session_state["editing"] = (record, items)
+
+
+def edit_panel(user, today):
+    record, items = st.session_state["editing"]
+    if isinstance(record, repo.Income):
+        income_panel(user, today, record)
+    else:
+        expense_form(user, today, "edit_" + ui.form_token("edit"), "edit",
+                     record.expense_date, record.merchant, record.amount_kurus,
+                     [(item.name, item.amount_kurus) for item in items], record.category, record)
+
+
+def recent_records(user, month) -> None:
+    start, end = month_bounds(month)
     conn = ui.get_conn()
     with st.container(key="recentcard"):
         st.subheader(ui.t("recent_records"))
+        limit = None if st.session_state.get("show_all_records") else RECENT_LIMIT
         tab_exp, tab_inc = st.tabs([ui.t("tab_expenses"), ui.t("tab_incomes")])
         with tab_exp:
-            expenses = repo.list_expenses(conn, user.id)[:RECENT_LIMIT]
+            expenses = repo.list_expenses(conn, user.id, start, end, limit=limit)
             if not expenses:
                 st.caption(ui.t("no_expenses_yet"))
+            grouped = repo.items_by_expense(conn, user.id, expenses)
             for e in expenses:
-                cols = st.columns([1.1, 2.2, 1.3, 1.2, 0.6, 0.6], vertical_alignment="center")
+                cols = st.columns([1.1, 2.2, 1.3, 1.2, 0.6, 0.6, 0.6], vertical_alignment="center")
                 cols[0].write(format_date(e.expense_date))
                 cols[1].write(ui.md(e.merchant))
                 cols[2].markdown(ui.pill(ui.category_name(e.category)), unsafe_allow_html=True)
                 cols[3].markdown(ui.amount_html(ui.money(e.amount_kurus), incoming=False),
                                  unsafe_allow_html=True)
-                items = repo.get_expense_items(conn, user.id, e.id)
+                items = grouped[e.id]
                 if e.has_receipt or items:
                     icon = ":material/receipt_long:" if e.has_receipt else ":material/list:"
                     with cols[4].popover("", icon=icon, help=ui.t("details")):
@@ -317,7 +350,9 @@ def recent_records(user) -> None:
                                 st.image(str(receipt.path), width="stretch")
                             else:
                                 st.caption(ui.t("receipt_not_found"))
-                with cols[5].popover("", icon=":material/delete:", help=ui.t("delete")):
+                cols[5].button("", icon=":material/edit:", help=ui.t("edit"), key=f"edit_exp_{e.id}",
+                               on_click=begin_edit, args=(e, items))
+                with cols[6].popover("", icon=":material/delete:", help=ui.t("delete")):
                     st.write(ui.t("confirm_delete_expense", merchant=ui.md(e.merchant),
                                   amount=ui.money(e.amount_kurus)))
                     if st.button(ui.t("yes_delete"), key=f"del_exp_{e.id}", type="primary"):
@@ -325,21 +360,27 @@ def recent_records(user) -> None:
                         ui.flash(ui.t("expense_deleted"))
                         st.rerun()
         with tab_inc:
-            incomes = repo.list_incomes(conn, user.id)[:RECENT_LIMIT]
+            incomes = repo.list_incomes(conn, user.id, start, end, limit=limit)
             if not incomes:
                 st.caption(ui.t("no_incomes_yet"))
             for i in incomes:
-                cols = st.columns([1.1, 3.5, 1.2, 0.6], vertical_alignment="center")
+                cols = st.columns([1.1, 3.5, 1.2, 0.6, 0.6], vertical_alignment="center")
                 cols[0].write(format_date(i.income_date))
                 cols[1].write(ui.md(i.description) if i.description else "—")
                 cols[2].markdown(ui.amount_html(ui.money(i.amount_kurus), incoming=True),
                                  unsafe_allow_html=True)
-                with cols[3].popover("", icon=":material/delete:", help=ui.t("delete")):
+                cols[3].button("", icon=":material/edit:", help=ui.t("edit"), key=f"edit_inc_{i.id}",
+                               on_click=begin_edit, args=(i,))
+                with cols[4].popover("", icon=":material/delete:", help=ui.t("delete")):
                     st.write(ui.t("confirm_delete_income", amount=ui.money(i.amount_kurus)))
                     if st.button(ui.t("yes_delete"), key=f"del_inc_{i.id}", type="primary"):
                         repo.delete_income(conn, user.id, i.id)
                         ui.flash(ui.t("income_deleted"))
                         st.rerun()
+
+
+        if limit is None or max(len(expenses), len(incomes)) >= RECENT_LIMIT:
+            st.checkbox(ui.t("all_records"), key="show_all_records")
 
 
 # ------------------------------------------------------------------ page
@@ -390,7 +431,7 @@ if mode:
         ui.login_required(ui.t("login_to_add"))
     else:
         with st.container(border=True):
-            {"scan": scan_panel, "income": income_panel, "manual": manual_panel}[mode](user, today)
+            {"edit": edit_panel, "scan": scan_panel, "income": income_panel, "manual": manual_panel}[mode](user, today)
             if st.button(ui.t("close"), key="btn_close_entry", icon=":material/close:"):
                 set_mode(None)
                 st.rerun()
@@ -400,18 +441,7 @@ if user is None:
     ui.login_required(ui.t("login_for_month"))
 else:
     conn = ui.get_conn()
-    current_month = today.replace(day=1)
-    previous_months = [month for month in reports.transaction_months(conn, user.id)
-                       if month < current_month]
-    if previous_months:
-        month = st.selectbox(
-            ui.t("month"), [current_month, *previous_months],
-            format_func=ui.month_label, key="overview_month",
-        )
-    else:
-        month = current_month
-        st.subheader(ui.t("month_heading"))
-        st.caption(ui.month_label(month))
+    month = ui.report_month(conn, user.id, today, "overview_month")
     summary = reports.month_summary(conn, user.id, month)
     ui.cards(
         [
@@ -432,7 +462,7 @@ else:
                  spent=ui.money(b.spent_kurus), limit=ui.money(b.limit_kurus))
             for b in exceeded
         ), icon=":material/warning:")
-    recent_records(user)
+    recent_records(user, month)
 
 # ------------------------------------------------------------------ exchange rates
 # Team feature (backend/scraper.py -> dashboard): today's TCMB rates, shown for information.

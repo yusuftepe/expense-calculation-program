@@ -116,7 +116,8 @@ def add_income(
 
 
 def list_incomes(
-    conn: sqlite3.Connection, user_id: int, start: date | None = None, end: date | None = None
+    conn: sqlite3.Connection, user_id: int, start: date | None = None, end: date | None = None,
+    *, limit: int | None = None,
 ) -> list[Income]:
     """Incomes in [start, end), newest first."""
     sql = "SELECT id, income_date, amount_kurus, description FROM incomes WHERE user_id = ?"
@@ -128,6 +129,9 @@ def list_incomes(
         sql += " AND income_date < ?"
         params.append(end.isoformat())
     sql += " ORDER BY income_date DESC, id DESC"
+    if limit is not None:
+        sql += " LIMIT ?"
+        params.append(limit)
     return [
         Income(r["id"], date.fromisoformat(r["income_date"]), r["amount_kurus"], r["description"])
         for r in conn.execute(sql, params)
@@ -276,6 +280,7 @@ def list_expenses(
     start: date | None = None,
     end: date | None = None,
     category: str | None = None,
+    *, limit: int | None = None,
 ) -> list[Expense]:
     """Expenses in [start, end), optionally one category, newest first."""
     sql = _EXPENSE_SELECT
@@ -290,6 +295,9 @@ def list_expenses(
         sql += " AND e.category = ?"
         params.append(category)
     sql += " ORDER BY e.expense_date DESC, e.id DESC"
+    if limit is not None:
+        sql += " LIMIT ?"
+        params.append(limit)
     return [_row_to_expense(r) for r in conn.execute(sql, params)]
 
 
@@ -305,6 +313,23 @@ def get_expense_items(conn: sqlite3.Connection, user_id: int, expense_id: int) -
         (user_id, expense_id),
     )
     return [ExpenseItem(r["name"], r["amount_kurus"]) for r in rows]
+
+
+def items_by_expense(conn: sqlite3.Connection, user_id: int, expenses: list[Expense]):
+    """Load visible line items in batches within SQLite's parameter limit."""
+    grouped = {expense.id: [] for expense in expenses}
+    ids = list(grouped)
+    for offset in range(0, len(ids), 500):
+        batch = ids[offset:offset + 500]
+        placeholders = ",".join("?" for _ in batch)
+        rows = conn.execute(
+            "SELECT expense_id, name, amount_kurus FROM expense_items "
+            f"WHERE user_id = ? AND expense_id IN ({placeholders}) ORDER BY id",
+            (user_id, *batch),
+        )
+        for row in rows:
+            grouped[row["expense_id"]].append(ExpenseItem(row["name"], row["amount_kurus"]))
+    return grouped
 
 
 def list_items_in_range(
@@ -357,6 +382,17 @@ def set_budget(
     conn: sqlite3.Connection, user_id: int, category: str, year: int, month: int,
     limit_kurus: int | None,
 ) -> None:
+    save_budgets(conn, user_id, year, month, {category: limit_kurus})
+
+
+def save_budgets(conn, user_id, year, month, changes: dict[str, int | None]) -> None:
+    """Apply all changed limits in a single transaction."""
+    with conn:
+        for category, amount in changes.items():
+            _write_budget(conn, user_id, category, year, month, amount)
+
+
+def _write_budget(conn, user_id, category, year, month, limit_kurus):
     """Create/update the user's limit for one category and month; 0 or None removes it."""
     if category not in config.CATEGORIES:
         raise AppError("err_category_invalid")
@@ -367,7 +403,6 @@ def set_budget(
             "DELETE FROM budgets WHERE user_id = ? AND category = ? AND year = ? AND month = ?",
             (user_id, category, year, month),
         )
-        conn.commit()
         return
     if not isinstance(limit_kurus, int) or limit_kurus < 0 or limit_kurus > config.MAX_AMOUNT_KURUS:
         raise AppError("err_budget_invalid")
@@ -376,7 +411,6 @@ def set_budget(
         " ON CONFLICT(user_id, category, year, month) DO UPDATE SET limit_kurus = excluded.limit_kurus",
         (user_id, category, year, month, limit_kurus),
     )
-    conn.commit()
 
 
 def list_budgets(conn: sqlite3.Connection, user_id: int, year: int, month: int) -> dict[str, int]:
@@ -386,3 +420,37 @@ def list_budgets(conn: sqlite3.Connection, user_id: int, year: int, month: int) 
         (user_id, year, month),
     )
     return {r["category"]: int(r["limit_kurus"]) for r in rows}
+
+
+def update_income(conn, user_id: int, original: Income, day: date, amount: int, description: str):
+    _check_date(day)
+    _check_amount(amount)
+    with conn:
+        result = conn.execute(
+            "UPDATE incomes SET income_date=?, amount_kurus=?, description=?"
+            " WHERE id=? AND user_id=? AND income_date=? AND amount_kurus=? AND description=?",
+            (day.isoformat(), amount, description.strip()[:MAX_TEXT_LENGTH], original.id, user_id,
+             original.income_date.isoformat(), original.amount_kurus, original.description),
+        )
+        if not result.rowcount:
+            raise AppError("record_changed")
+
+
+def update_expense(conn, user_id: int, original: Expense, day: date, merchant: str,
+                   category: str, amount: int, items: list[ExpenseItem], original_items):
+    merchant, items = _validate_expense(day, merchant, category, amount, items)
+    with conn:
+        result = conn.execute(
+            "UPDATE expenses SET expense_date=?, merchant=?, category=?, amount_kurus=?"
+            " WHERE id=? AND user_id=? AND expense_date=? AND merchant=? AND category=? AND amount_kurus=?",
+            (day.isoformat(), merchant, category, amount, original.id, user_id,
+             original.expense_date.isoformat(), original.merchant, original.category, original.amount_kurus),
+        )
+        if not result.rowcount or get_expense_items(conn, user_id, original.id) != original_items:
+            raise AppError("record_changed")
+        if items != original_items:
+            conn.execute("DELETE FROM expense_items WHERE user_id=? AND expense_id=?", (user_id, original.id))
+            conn.executemany(
+                "INSERT INTO expense_items (expense_id,user_id,name,amount_kurus) VALUES (?,?,?,?)",
+                [(original.id, user_id, item.name, item.amount_kurus) for item in items],
+            )

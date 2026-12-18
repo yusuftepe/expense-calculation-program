@@ -5,7 +5,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from budget import reports, ui
-from budget.money import symbol_after_number, to_lira
+from budget.money import symbol_after_number
+from budget.timeutil import month_bounds, today_istanbul
 
 st.title(ui.t("nav_trend"))
 view_labels = {"Day": ui.t("day"), "Month": ui.t("month")}
@@ -24,13 +25,15 @@ if user is None:
     st.stop()
 
 conn = ui.get_conn()
-points = reports.spending_trend(conn, user.id, view.lower())
+month = ui.report_month(conn, user.id, today_istanbul(), "trend_month", allow_all=True)
+start, end = month_bounds(month) if month else (None, None)
+points = reports.spending_trend(conn, user.id, view.lower(), start, end)
 if not points:
     st.info(ui.t("no_trend_data"))
     st.stop()
 
 labels = [p.label for p in points]
-amounts = [float(to_lira(p.amount_kurus)) for p in points]
+amounts = [float(ui.display_amount(p.amount_kurus)) for p in points]
 exact = [ui.money(p.amount_kurus) for p in points]
 axis_title = ui.t("date") if view == "Day" else ui.t("month")
 spent = ui.t("spent")
@@ -48,7 +51,7 @@ fig = go.Figure(
     )
 )
 fig.update_layout(
-    height=max(240, 100 + 36 * len(points)),
+    height=min(700, max(240, 100 + 36 * len(points))),
     margin=dict(t=20, b=40, l=10, r=20),
     xaxis=dict(
         title=ui.t("money_spent_axis", unit=ui.unit()),
@@ -68,14 +71,19 @@ fig.update_layout(
     bargap=0.25,
 )
 ui.style_chart(fig)
-st.plotly_chart(fig, width="stretch", key="trend_chart")
+if len(points) > 16:
+    with st.container(height=650):
+        fig.update_layout(height=100 + 36 * len(points))
+        st.plotly_chart(fig, width="stretch", key="trend_chart")
+else:
+    st.plotly_chart(fig, width="stretch", key="trend_chart")
 caption_key = "trend_caption_day" if view == "Day" else "trend_caption_month"
 st.caption(
     ui.t(caption_key, count=len(points), amount=ui.money(sum(p.amount_kurus for p in points)))
 )
 
 st.subheader(ui.t("top_stores"))
-merchants = reports.top_merchants(conn, user.id)
+merchants = reports.top_merchants(conn, user.id, start, end)
 st.dataframe(
     pd.DataFrame({
         ui.t("col_store"): [name for name, _ in merchants],

@@ -1,7 +1,4 @@
-"""Exchange rates shown on the Overview page, from the team's TCMB scraper (budget/scraper.py).
-
-As in the team's project, the rates are only displayed; amounts in the app are not converted.
-"""
+"""TCMB exchange rates for dashboard quotes and display conversion."""
 
 from __future__ import annotations
 

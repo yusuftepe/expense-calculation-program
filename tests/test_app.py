@@ -416,6 +416,9 @@ def test_reports_empty_state(db):
 def test_trend_day_and_month(db):
     alice, _ = seed(db)
     at = make_app(alice, "views/trend.py")
+    current = json.loads(at.get("plotly_chart")[0].proto.spec)
+    assert current["data"][0]["y"] == ["01.12.2026", "02.12.2026"]
+    at.selectbox(key="trend_month").select("all").run()
     bar = json.loads(at.get("plotly_chart")[0].proto.spec)
     trace, layout = bar["data"][0], bar["layout"]
     assert trace["orientation"] == "h"
@@ -477,3 +480,35 @@ def test_data_survives_app_restart(db):
     button(restarted, "Log In").click().run()
     restarted.switch_page("views/categories.py").run()
     assert len(frame(restarted)) == 2
+
+
+def test_edit_transactions_and_confirm_item_difference(db):
+    user = register_user(db, "demo", "Demo", "password-1", "password-1")
+    income, _ = repo.add_income(db, user.id, TODAY, 10000, "Salary")
+    expense, _ = repo.add_expense(db, user.id, TODAY, "Market", "Food", 2000,
+                                  [ExpenseItem("Milk", 2000)])
+    at = make_app(user)
+    at.button(key=f"edit_inc_{income}").click().run()
+    by_label(at.number_input, "Amount (₺)").set_value(150.0)
+    button(at, "Save income").click().run()
+    assert [row.amount_kurus for row in repo.list_incomes(db, user.id)] == [15000]
+    at.button(key=f"edit_exp_{expense}").click().run()
+    by_label(at.number_input, "Total amount (₺)").set_value(19.0)
+    button(at, "Save expense").click().run()
+    assert "Save again" in texts(at)
+    assert repo.get_expense(db, user.id, expense).amount_kurus == 2000
+    button(at, "Save expense").click().run()
+    assert [row.amount_kurus for row in repo.list_expenses(db, user.id)] == [1900]
+    assert "₺131.00" in cards_html(at)
+
+
+def test_inactive_session_cannot_submit(db):
+    user = register_user(db, "demo", "Demo", "password-1", "password-1")
+    at = make_app(user)
+    at.button(key="btn_income").click().run()
+    by_label(at.number_input, "Amount (₺)").set_value(150.0)
+    at.session_state["_active"] -= 1801
+    button(at, "Save income").click().run()
+    assert not at.exception
+    assert "user" not in at.session_state
+    assert not repo.list_incomes(db, user.id)

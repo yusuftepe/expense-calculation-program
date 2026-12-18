@@ -194,3 +194,27 @@ def test_markdown_escape():
     from budget.ui import md
     assert md("![x](http://h/p.png)") == r"\!\[x\]\(http\://h/p\.png\)"
     assert md("Migros") == "Migros"
+
+
+def test_budget_batch_rolls_back_invalid_last_row(conn, alice):
+    from budget.config import MAX_AMOUNT_KURUS
+
+    with pytest.raises(ValueError):
+        repo.save_budgets(conn, alice.id, 2026, 12, {"Food": 25000, "Cleaning": MAX_AMOUNT_KURUS + 1})
+    assert repo.list_budgets(conn, alice.id, 2026, 12) == {}
+
+
+def test_monthly_export_is_scoped_and_formula_safe(conn, alice, bob):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from budget.exports import monthly_files
+
+    repo.add_income(conn, alice.id, date(2026, 12, 1), 12050, "=1+1")
+    repo.add_income(conn, bob.id, date(2026, 12, 1), 12050, "Other")
+    repo.add_income(conn, alice.id, date(2026, 11, 1), 12050, "November")
+    csv_data, xlsx = monthly_files(conn, alice.id, date(2026, 12, 1), date(2027, 1, 1),
+                                   ["Date", "Type", "Name", "Category", "TRY"], "In", "Out", str)
+    assert b"'=1+1" in csv_data and b"Other" not in csv_data
+    sheet = load_workbook(BytesIO(xlsx)).active
+    assert sheet.max_row == 2
+    assert sheet["C2"].data_type == "s" and sheet["E2"].value == 120.5

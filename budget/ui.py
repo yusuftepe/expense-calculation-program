@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import html
+import time
+from decimal import Decimal, ROUND_HALF_UP
 import sqlite3
 import uuid
 from urllib.parse import quote
 
 import streamlit as st
 
-from budget import config
+from budget import config, rates, reports
 from budget.auth import User
 from budget.db import connect
 from budget.i18n import DEFAULT_LANGUAGE, LANGUAGES, AppError, translate
@@ -116,9 +118,44 @@ def t(key: str, **params) -> str:
     return translate(lang(), key, **params)
 
 
+def display_amount(kurus: int) -> Decimal:
+    code = currency()
+    rate = 1 if code == "TRY" else rates.exchange_rates()["rates"].get(code)
+    if not rate:
+        raise AppError("missing_rate")
+    unit = Decimal(1).scaleb(-currency_decimals(code))
+    return (Decimal(kurus) / 100 / Decimal(str(rate))).quantize(unit, rounding=ROUND_HALF_UP)
+
+
 def money(minor: int) -> str:
-    """Amount formatted with the selected currency (display only, no conversion)."""
-    return format_money(minor, currency(), lang())
+    return format_money(int(display_amount(minor) * 100), currency(), lang())
+
+
+def check_session():
+    now = time.monotonic()
+    if current_user() and now - st.session_state.get("_active", now) >= 1800:
+        log_out()
+        st.warning(t("expired"))
+    st.session_state["_active"] = now
+
+
+def report_month(conn, user_id, today, key, *, allow_all=False):
+    current = today.replace(day=1)
+    months = [current] + [m for m in reports.transaction_months(conn, user_id) if m < current]
+    if allow_all:
+        months.insert(0, "all")
+    selected = st.session_state.get("report_period", months[0])
+    if selected not in months:
+        selected = months[0]
+    if len(months) > 1:
+        selected = st.selectbox(
+            t("month"), months, index=months.index(selected),
+            format_func=lambda m: t("all_periods") if m == "all" else month_label(m), key=key,
+        )
+    else:
+        st.caption(month_label(current))
+    st.session_state["report_period"] = selected
+    return None if selected == "all" else selected
 
 
 def symbol() -> str:

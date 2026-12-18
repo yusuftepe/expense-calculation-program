@@ -139,7 +139,7 @@ def test_overview_says_when_fallback_rates_are_shown():
     assert "₺34.50" in page  # the team's built-in USD rate
 
 
-def test_amounts_are_still_not_converted(online, conn, alice):
+def test_display_uses_tcmb_selling_rate(online, conn, alice):
     from datetime import date
 
     from budget import repository as repo
@@ -149,4 +149,9 @@ def test_amounts_are_still_not_converted(online, conn, alice):
     at.query_params["cur"] = "USD"
     at.session_state["user"] = alice
     at.run()
-    assert "$100.00" in texts(at)  # ₺100 shown with the $ symbol, as before (no conversion)
+    assert "$1.96" in texts(at)  # 100 TRY / 50.8999
+
+
+def test_jpy_rates_are_per_single_yen():
+    xml = '<Tarih_Date><Currency CurrencyCode="JPY"><Unit>100</Unit><ForexSelling>25.50</ForexSelling></Currency></Tarih_Date>'
+    assert ExchangeRateScraper.parse_tcmb_xml(xml)["JPY"] == 0.255

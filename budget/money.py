@@ -23,7 +23,7 @@ def to_lira(kurus: int) -> Decimal:
     return (Decimal(kurus) / 100).quantize(Decimal("0.01"))
 
 
-# code -> (symbol, decimals, axis unit). Display only: amounts are never converted.
+# code -> (symbol, decimals, axis unit).
 CURRENCIES: dict[str, tuple[str, int, str]] = {
     "TRY": (CURRENCY_SYMBOL, 2, "TL"),
     "EUR": ("€", 2, "EUR"),

@@ -16,16 +16,16 @@ and past days.
 
 | Page | What it does |
 |---|---|
-| **Overview** | Greeting by Istanbul time, **Scan receipt** (camera → upload fallback → OCR → review → save), **Add income**, **Add expense manually**, today's spending, this month's total income / expenses / remaining balance, a warning for every category whose monthly budget is exceeded, recent records with delete, today's TCMB exchange rates |
+| **Overview** | Greeting by Istanbul time, **Scan receipt** (camera → upload fallback → OCR → review → save), **Add income**, **Add expense manually**, today's spending, this month's total income / expenses / remaining balance, a warning for every category whose monthly budget is exceeded, recent records with edit and delete, today's TCMB exchange rates |
 | **Categories** | The 13 categories (see below). Expenses are listed newest first |
-| **Reports** | Pie chart of this month's spending by category, top 5 products, stores ranked by spending, and the **Monthly budget limits** table |
-| **Spending Trend** | Horizontal bar chart (x = money spent in TL, y = date), grouped by **Day** or **Month** |
+| **Reports** | Pie chart of the selected month's spending by category, top 5 products, stores ranked by spending, and the **Monthly budget limits** table |
+| **Spending Trend** | Horizontal bar chart (x = spending in the selected currency, y = date), grouped by **Day** or **Month** |
 | **Past Months** | Expenses of a single chosen day (pick it or type it as DD.MM.YYYY) |
 | **Sign Up / Log In** | Accounts with bcrypt-hashed passwords. Each account sees only its own data. After 5 wrong passwords for a username, logging in is paused for 60 seconds |
 
 Notes:
-- Logging in lasts until you close or refresh the browser tab. A refresh logs you out.
-- You can delete records but not edit them. Deleting an expense also deletes its receipt photo.
+- Refreshing the browser ends the session. After 30 minutes of inactivity, the next interaction requires login.
+- Use the pencil in Recent records to edit an income or expense. Deleting an expense also deletes its receipt photo.
 - If the total is left at `0.00`, the sum of the item lines is used.
 
 ## Categories
@@ -82,20 +82,15 @@ TCMB scraper (`budget/scraper.py`, from the expense-calculation-program project)
 - Rates are read from the Central Bank of the Republic of Türkiye's daily XML
   (`ForexSelling`) and cached for one hour, so all visitors share one request per hour.
 - If TCMB cannot be reached, the scraper's built-in fallback rates are shown and the page says so.
-- As in the team's project, the rates are shown for information only: amounts in the app are not
-  converted (see *Language and currency*).
-- TCMB answers in about 3.5 seconds, so the app uses the scraper with a 10-second timeout instead
-  of its 3-second default (`budget/rates.py`). The section is drawn last, so a slow answer does not
-  hold up the rest of the page.
-
 ## Language and currency
 
 The two drop-downs on the right of the top bar choose the interface **language** (English,
 Français, Deutsch, 日本語, Italiano, Español, Türkçe) and the **currency** (₺ TRY, € EUR, $ USD,
 £ GBP, ¥ JPY). English and ₺ TRY are the defaults.
 
-- The currency setting only changes the symbol and number format. **Amounts are never converted**:
-  ₺150.00 becomes €150.00, and in yen it shows as ¥150 because yen has no decimals.
+- Forms, budget limits and CSV/Excel exports use TRY. Cards and charts convert stored TRY
+  amounts at the current TCMB selling rate, including historical records. Offline estimates
+  use the built-in rates and show a warning. The session expires after 30 minutes of inactivity.
 - Dates stay in DD.MM.YYYY and Istanbul time in every language. Category names are translated,
   but store and product names you typed are shown as entered.
 - The choice is kept in the address bar (for example `http://localhost:8501/?lang=tr&cur=EUR`),

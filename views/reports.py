@@ -1,10 +1,10 @@
-"""Reports page: this month's category split, top products and top stores."""
+"""Reports page: the selected month's category split, top products and top stores."""
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from budget import reports, ui
+from budget import exports, reports, ui
 from budget import repository as repo
 from budget.config import CATEGORIES
 from budget.i18n import AppError
@@ -15,23 +15,23 @@ PALETTE = ["#3b5a7f", "#7fa7cf", "#e07a7a", "#5fb98a", "#f0b45f", "#a68bc9", "#9
            "#2f7f8a", "#d9a5b3", "#8fb996", "#c9a66b", "#5d6d8a", "#b5838d"]  # one per category
 
 st.title(ui.t("nav_reports"))
-today = today_istanbul()
-start, end = month_bounds(today)
 user = ui.current_user()
 
 st.subheader(ui.t("reports_breakdown"))
-st.caption(ui.month_label(today))
+
 if user is None:
     ui.login_required(ui.t("login_for_reports"))
     st.stop()
 
 conn = ui.get_conn()
+period = ui.report_month(conn, user.id, today_istanbul(), "reports_month")
+start, end = month_bounds(period)
 breakdown = reports.category_breakdown(conn, user.id, start, end)
 if not breakdown:
     st.info(ui.t("no_chart_data"))
 else:
     labels = [ui.category_name(c) for c, _ in breakdown]
-    values = [float(to_lira(v)) for _, v in breakdown]
+    values = [float(ui.display_amount(v)) for _, v in breakdown]
     fig = go.Figure(
         go.Pie(
             labels=labels,
@@ -92,15 +92,15 @@ else:
     )
 
 # ---------------------------------------------------------------- monthly budget limits
-# Team feature (budgets table + check_budget_status), shown for the current month.
+# Team feature (budgets table + check_budget_status), shown for the selected month.
 
 st.subheader(ui.t("budget_heading"))
-st.caption(f"{ui.month_label(today)} · {ui.t('budget_hint')}")
+st.caption(f"{ui.month_label(period)} · {ui.t('budget_hint')}")
 ui.show_flash()
-limits = repo.list_budgets(conn, user.id, today.year, today.month)
-statuses = {s.category: s for s in reports.budget_status(conn, user.id, today)}
+limits = repo.list_budgets(conn, user.id, period.year, period.month)
+statuses = {s.category: s for s in reports.budget_status(conn, user.id, period)}
 spent_by_category = dict(breakdown)
-step, number_format = (1.0, "%.0f") if ui.decimals() == 0 else (0.01, "%.2f")
+step, number_format = 0.01, "%.2f"
 budget_df = pd.DataFrame(
     {
         "key": list(CATEGORIES),
@@ -123,7 +123,7 @@ with st.form("budget_form", border=False):
             "key": None,
             "category": st.column_config.TextColumn(ui.t("col_category")),
             "limit": st.column_config.NumberColumn(
-                ui.t("col_budget_limit", symbol=ui.symbol()), min_value=0.0, step=step,
+                ui.t("col_budget_limit", symbol="₺"), min_value=0.0, step=step,
                 format=number_format,
             ),
             "spent": st.column_config.TextColumn(ui.t("col_spent")),
@@ -132,21 +132,34 @@ with st.form("budget_form", border=False):
                 ui.t("col_usage"), min_value=0.0, max_value=100.0, format="%.0f%%"
             ),
         },
-        key="budget_editor",
+        key=f"budget_editor_{period}",
     )
     save_budgets = st.form_submit_button(ui.t("save_budgets"), type="primary",
                                          icon=":material/save:")
 if save_budgets:
     try:
+        changes = {}
         for row in edited_budgets.to_dict("records"):
             value = row.get("limit")
             new_limit = 0 if value is None or pd.isna(value) else to_kurus(value)
             if new_limit < 0:
                 raise AppError("err_budget_invalid")
             if new_limit != limits.get(row["key"], 0):
-                repo.set_budget(conn, user.id, row["key"], today.year, today.month, new_limit)
+                changes[row["key"]] = new_limit
+        repo.save_budgets(conn, user.id, period.year, period.month, changes)
     except ValueError as exc:
         st.error(ui.err(exc))
     else:
         ui.flash(ui.t("budgets_saved"))
         st.rerun()
+
+with st.popover(ui.t("export"), icon=":material/download:", on_change="rerun") as download:
+    if download.open:
+        headers = [ui.t("date"), ui.t("type_label"), ui.t("description") + " / " + ui.t("col_store"),
+                   ui.t("category"), ui.t("amount", symbol="₺")]
+        csv_data, excel_data = exports.monthly_files(
+            conn, user.id, start, end, headers, ui.t("card_income"), ui.t("card_expenses"), ui.category_name,
+        )
+        st.download_button("CSV", csv_data, f"{start:%Y-%m}.csv", "text/csv")
+        st.download_button("Excel", excel_data, f"{start:%Y-%m}.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

@@ -1,6 +1,17 @@
 """German UI strings."""
 
 STRINGS: dict[str, str] = {
+    "edit": "Bearbeiten",
+    "updated": "Änderungen gespeichert.",
+    "all_periods": "Alle Monate",
+    "all_records": "Alle anzeigen",
+    "export": "Exportieren (TRY)",
+    "type_label": "Typ",
+    "expired": "Sitzung abgelaufen. Erneut anmelden.",
+    "storage_error": "Speicherfehler. Erneut versuchen.",
+    "record_changed": "Eintrag geändert. Erneut öffnen.",
+    "missing_rate": "Kurs fehlt. TRY wählen.",
+    "confirm_total": "Artikel {items}, eingegeben {total}. Zum Bestätigen erneut speichern.",
     "app_name": "Smart Expense Analyzer",
     "nav_overview": "Übersicht",
     "nav_categories": "Kategorien",

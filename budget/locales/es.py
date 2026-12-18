@@ -1,6 +1,17 @@
 """Spanish (Spain) UI strings."""
 
 STRINGS: dict[str, str] = {
+    "edit": "Editar",
+    "updated": "Cambios guardados.",
+    "all_periods": "Todos los meses",
+    "all_records": "Mostrar todo",
+    "export": "Exportar (TRY)",
+    "type_label": "Tipo",
+    "expired": "Sesión caducada. Vuelve a iniciar sesión.",
+    "storage_error": "Error de almacenamiento. Reinténtalo.",
+    "record_changed": "El registro cambió. Vuelve a abrirlo.",
+    "missing_rate": "Cambio no disponible. Elige TRY.",
+    "confirm_total": "Artículos {items}, total indicado {total}. Guarda otra vez para confirmar.",
     "app_name": "Smart Expense Analyzer",
     "nav_overview": "Resumen",
     "nav_categories": "Categorías",

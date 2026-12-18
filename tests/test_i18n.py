@@ -174,15 +174,15 @@ def test_switching_language_translates_the_page(user):
     assert "Overview" not in [p.label for p in at.get("page_link")]
 
 
-def test_switching_currency_changes_symbols_without_converting(user):
+def test_switching_currency_converts_try_totals(user):
     at = run_app(user)
     at.selectbox(key="currency_select").select("EUR").run()
     text = all_text(at)
     # Exchange-rate cards are always quoted in lira (1 USD = ... ₺); every other amount uses €.
     without_rates = "\n".join(m.value for m in at.markdown if "bt-card rate" not in m.value)
-    assert "€123.45" in text and "€5,000.00" in text and "₺" not in without_rates
+    assert "€3.32" in text and "€134.41" in text and "₺" not in without_rates
     at.selectbox(key="currency_select").select("JPY").run()
-    assert "¥123" in all_text(at)
+    assert "¥537" in all_text(at)
 
 
 def test_choice_survives_page_switch_and_logout(user):
@@ -191,7 +191,7 @@ def test_choice_survives_page_switch_and_logout(user):
     at.selectbox(key="currency_select").select("GBP").run()
     at.switch_page("views/categories.py").run()
     assert at.title[0].value == "Kategorien"
-    assert at.dataframe[0].value.iloc[0, 2] == "123,45 £"  # German number style
+    assert at.dataframe[0].value.iloc[0, 2] == "2,80 £"  # German number style
     at.button(key="logout_btn").click().run()
     assert at.selectbox(key="lang_select").value == "de"
     assert at.selectbox(key="currency_select").value == "GBP"
@@ -218,11 +218,11 @@ def test_validation_errors_are_translated(user):
     assert translate("fr", "err_category_required") in [e.value for e in at.error]
 
 
-def test_jpy_amount_inputs_have_no_decimals(user):
+def test_jpy_display_keeps_entry_in_try(user):
     at = run_app(user, cur="JPY")
     at.button(key="btn_income").click().run()
-    field = [n for n in at.number_input if n.label == "Amount (¥)"][0]
-    assert field.step == 1.0 and field.format == "%.0f"
+    field = [n for n in at.number_input if n.label == "Amount (₺)"][0]
+    assert field.step == 0.01 and field.format == "%.2f"
 
 
 PAGES = ["views/overview.py", "views/categories.py", "views/reports.py", "views/trend.py",

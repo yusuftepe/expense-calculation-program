@@ -1,6 +1,12 @@
 """Smart Expense Analyzer – entry point. Run with:  streamlit run app.py"""
 
+import logging
+import sqlite3
+
 import streamlit as st
+
+from budget import rates
+from budget.i18n import AppError
 
 from budget import ui
 
@@ -25,5 +31,22 @@ pages = [
 
 navigation = st.navigation(pages, position="hidden")
 ui.inject_css()
-ui.render_top_bar()
-navigation.run()
+ui.check_session()
+try:
+    ui.render_top_bar()
+    if ui.currency() != "TRY":
+        snapshot = rates.exchange_rates()
+        if not snapshot["rates"].get(ui.currency()):
+            st.warning(ui.t("missing_rate"))
+            st.stop()
+        if snapshot["source"] == "fallback":
+            st.warning(ui.t("rates_fallback"))
+    navigation.run()
+except AppError as exc:
+    st.error(ui.err(exc))
+except (sqlite3.Error, OSError) as exc:
+    cached = st.session_state.pop("_db", None)
+    if cached:
+        cached[1].close()  # Roll back unfinished writes before the next request.
+    logging.getLogger(__name__).error("Storage failure: %s", type(exc).__name__)
+    st.error(ui.t("storage_error"))

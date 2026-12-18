@@ -34,6 +34,17 @@ class Msg(NamedTuple):
 
 EN: dict[str, str] = {
     # --- app & navigation
+    "edit": "Edit",
+    "updated": "Changes saved.",
+    "all_periods": "All months",
+    "all_records": "Show all records",
+    "export": "Export (TRY)",
+    "type_label": "Type",
+    "expired": "Session expired. Please log in again.",
+    "storage_error": "Storage error. Please retry.",
+    "record_changed": "Record changed. Reopen it to edit.",
+    "missing_rate": "Rate unavailable. Select TRY.",
+    "confirm_total": "Items total {items}, entered total {total}. Save again to confirm.",
     "app_name": "Smart Expense Analyzer",
     "nav_overview": "Overview",
     "nav_categories": "Categories",

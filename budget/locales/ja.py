@@ -1,6 +1,17 @@
 """Japanese UI strings."""
 
 STRINGS: dict[str, str] = {
+    "edit": "編集",
+    "updated": "保存しました。",
+    "all_periods": "すべての月",
+    "all_records": "すべて表示",
+    "export": "エクスポート (TRY)",
+    "type_label": "種類",
+    "expired": "再度ログインしてください。",
+    "storage_error": "保存エラー。再試行してください。",
+    "record_changed": "変更されました。再度開いてください。",
+    "missing_rate": "レートがありません。TRYを選択してください。",
+    "confirm_total": "商品合計 {items}、入力金額 {total}。確認のためもう一度保存してください。",
     "app_name": "Smart Expense Analyzer",
     "nav_overview": "概要",
     "nav_categories": "カテゴリ",

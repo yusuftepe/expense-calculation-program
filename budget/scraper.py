@@ -49,6 +49,7 @@ FALLBACK_EXCHANGE_RATES: dict[str, float] = {
     "USD": 34.50,
     "EUR": 37.20,
     "GBP": 44.10,
+    "JPY": 0.23,
 }
 
 
@@ -104,7 +105,7 @@ class ExchangeRateScraper:
 
         for currency_node in root.findall("Currency"):
             code = (currency_node.attrib.get("CurrencyCode") or "").strip().upper()
-            if code not in ("USD", "EUR", "GBP"):
+            if code not in ("USD", "EUR", "GBP", "JPY"):
                 continue
 
             # Önce ForexSelling (Döviz Satış), yoksa BanknoteSelling değerini al
@@ -116,7 +117,10 @@ class ExchangeRateScraper:
 
             if raw_val:
                 try:
-                    rates[code] = round(float(raw_val.replace(",", ".")), 4)
+                    unit = int(currency_node.findtext("Unit") or "1")
+                    value = float(raw_val.replace(",", "."))
+                    if unit > 0 and 0 < value < float("inf"):
+                        rates[code] = value / unit
                 except ValueError:
                     continue
 
@@ -144,8 +148,6 @@ class ExchangeRateScraper:
                 xml_bytes = response.read()
 
             parsed_rates = self.parse_tcmb_xml(xml_bytes)
-            for key, fallback_val in FALLBACK_EXCHANGE_RATES.items():
-                parsed_rates.setdefault(key, fallback_val)
 
             snapshot = ExchangeRateSnapshot(
                 base_currency="TRY",

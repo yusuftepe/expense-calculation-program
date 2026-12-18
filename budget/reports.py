@@ -99,15 +99,20 @@ def top_merchants(
     return _group_totals([(e.merchant, e.amount_kurus) for e in expenses], None)
 
 
-def spending_trend(conn: sqlite3.Connection, user_id: int, granularity: str) -> list[TrendPoint]:
+def spending_trend(conn: sqlite3.Connection, user_id: int, granularity: str,
+                   start: date | None = None, end: date | None = None) -> list[TrendPoint]:
     """Total spending per calendar day or month, in chronological order."""
     if granularity not in ("day", "month"):
         raise ValueError("granularity must be 'day' or 'month'")
-    rows = conn.execute(
-        "SELECT expense_date, SUM(amount_kurus) AS total FROM expenses WHERE user_id = ?"
-        " GROUP BY expense_date ORDER BY expense_date",
-        (user_id,),
-    )
+    query = "SELECT expense_date, SUM(amount_kurus) AS total FROM expenses WHERE user_id = ?"
+    params = [user_id]
+    if start:
+        query += " AND expense_date >= ?"
+        params.append(start.isoformat())
+    if end:
+        query += " AND expense_date < ?"
+        params.append(end.isoformat())
+    rows = conn.execute(query + " GROUP BY expense_date ORDER BY expense_date", params)
     totals: dict[date, int] = defaultdict(int)
     for r in rows:
         day = date.fromisoformat(r["expense_date"])

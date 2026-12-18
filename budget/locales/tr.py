@@ -1,6 +1,17 @@
 """Turkish UI strings."""
 
 STRINGS: dict[str, str] = {
+    "edit": "Düzenle",
+    "updated": "Değişiklikler kaydedildi.",
+    "all_periods": "Tüm aylar",
+    "all_records": "Tüm kayıtları göster",
+    "export": "Dışa aktar (TL)",
+    "type_label": "Tür",
+    "expired": "Oturum süresi doldu. Tekrar giriş yapın.",
+    "storage_error": "Depolama hatası. Tekrar deneyin.",
+    "record_changed": "Kayıt değişti. Düzenlemek için tekrar açın.",
+    "missing_rate": "Kur alınamadı. TL seçin.",
+    "confirm_total": "Ürün toplamı {items}, girilen tutar {total}. Onaylamak için tekrar kaydedin.",
     "app_name": "Smart Expense Analyzer",
     "nav_overview": "Genel",
     "nav_categories": "Kategoriler",
