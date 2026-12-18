@@ -1,4 +1,4 @@
-"""Account registration and login with bcrypt password hashing."""
+"""Kullanıcı kaydı, parola kontrolü ve giriş denemeleri."""
 
 from __future__ import annotations
 
@@ -17,8 +17,7 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_BYTES = 72  # bcrypt limit
 
-# Failed-login limit, adapted from the team's backend/services/auth_service.py:
-# after MAX_FAILED_ATTEMPTS wrong passwords for a username, wait LOCKOUT_DURATION_SECONDS.
+# Aynı kullanıcı adına ait denemeler tüm oturumlarda birlikte sayılır.
 MAX_FAILED_ATTEMPTS: int = 5
 LOCKOUT_DURATION_SECONDS: int = 60
 _failed_attempts: dict[str, dict[str, float]] = {}
@@ -26,7 +25,7 @@ _attempts_lock = threading.Lock()
 
 
 class AuthError(AppError):
-    """Raised with a user-facing message when registration or login fails."""
+    """Kayıt veya giriş sırasında kullanıcıya gösterilen hata."""
 
 
 @dataclass(frozen=True)
@@ -37,12 +36,16 @@ class User:
 
 
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("ascii")
+    salt = bcrypt.gensalt()
+    hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
+    return hashed.decode("ascii")
 
 
 def verify_password(password: str, password_hash: str) -> bool:
     try:
-        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("ascii"))
+        entered = password.encode("utf-8")
+        saved = password_hash.encode("ascii")
+        return bcrypt.checkpw(entered, saved)
     except ValueError:
         return False
 
@@ -50,9 +53,10 @@ def verify_password(password: str, password_hash: str) -> bool:
 def validate_registration(username: str, display_name: str, password: str, confirm: str) -> None:
     if not USERNAME_RE.match(username or ""):
         raise AuthError("err_username_rule")
-    if not (display_name or "").strip():
+    display_name = (display_name or "").strip()
+    if not display_name:
         raise AuthError("err_name_required")
-    if len(display_name.strip()) > 50:
+    if len(display_name) > 50:
         raise AuthError("err_name_too_long")
     if len(password or "") < MIN_PASSWORD_LENGTH:
         raise AuthError("err_password_short", count=MIN_PASSWORD_LENGTH)
@@ -89,29 +93,29 @@ def _attempt_key(username: str) -> str:
 
 
 def _check_rate_limit(key: str) -> None:
-    """Refuse the attempt while the username is temporarily locked."""
     with _attempts_lock:
         state = _failed_attempts.get(key)
-        if not state:
+        if not state or not state["locked_until"]:
             return
-        locked_until = float(state.get("locked_until", 0.0))
-        now = time.time()
-        if locked_until > now:
-            raise AuthError("err_too_many_attempts", seconds=max(1, int(round(locked_until - now))))
-        if locked_until > 0:
-            _failed_attempts.pop(key, None)  # lock expired: start counting again
+
+        remaining = state["locked_until"] - time.time()
+        if remaining > 0:
+            seconds = max(1, round(remaining))
+            raise AuthError("err_too_many_attempts", seconds=seconds)
+        del _failed_attempts[key]
 
 
 def _record_failed_attempt(key: str) -> None:
     with _attempts_lock:
-        state = _failed_attempts.setdefault(key, {"count": 0, "locked_until": 0.0})
-        state["count"] = int(state["count"]) + 1
+        if key not in _failed_attempts:
+            _failed_attempts[key] = {"count": 0, "locked_until": 0.0}
+        state = _failed_attempts[key]
+        state["count"] += 1
         if state["count"] >= MAX_FAILED_ATTEMPTS:
             state["locked_until"] = time.time() + LOCKOUT_DURATION_SECONDS
 
 
 def reset_failed_attempts(username: str | None = None) -> None:
-    """Clear the counter of one username (after a successful login) or of everyone (tests)."""
     with _attempts_lock:
         if username is None:
             _failed_attempts.clear()

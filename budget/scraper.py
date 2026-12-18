@@ -1,29 +1,16 @@
-"""
-Ported from the team's expense-calculation-program (backend/scraper.py); only the
-Flask-bound decorator import was replaced by the copy below.
-
-Döviz Kuru ve Finansal Referans Veri Çekici (scraper.py).
-
-Bu modül; COMP 303 dersinin 'Web Scraping / Harici Veri Çekme' ve 'OOP'
-gereksinimlerini karşılar. TCMB günlük döviz kurlarını XML üzerinden çeker,
-önbelleğe (TTL cache) alır ve çevrimdışı (offline) durumlarda uygulamanın
-kesintisiz çalışması için güvenli yedek (fallback) kurları kullanır.
-"""
+"""TCMB satış kurlarını alır ve bir süre önbellekte tutar."""
 
 from __future__ import annotations
 
+import functools
+import logging
 import time
-import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
-import functools
-import logging
-
-# --- From the team's backend/decorators.py (logger + execution_timer), without Flask ---
 logger = logging.getLogger("expense_tracker")
 
 
@@ -40,6 +27,7 @@ def execution_timer(func):
             logger.info("'%s' fonksiyonu %.2f ms içinde tamamlandı.", func.__name__, elapsed_ms)
 
     return wrapper
+
 
 TCMB_TODAY_XML_URL: str = "https://www.tcmb.gov.tr/kurlar/today.xml"
 
@@ -65,18 +53,13 @@ class ExchangeRateSnapshot:
     def to_dict(self) -> dict[str, Any]:
         return {
             "base_currency": self.base_currency,
-            "rates": dict(self.rates),
+            "rates": self.rates.copy(),
             "source": self.source,
             "updated_at": self.updated_at,
         }
 
 
 class ExchangeRateScraper:
-    """
-    TCMB XML servisinden güncel döviz kurlarını çeken, önbellekte tutan
-    ve TL <-> Döviz dönüşümlerini hesaplayan sınıf.
-    """
-
     def __init__(
         self,
         url: str = TCMB_TODAY_XML_URL,
@@ -86,43 +69,42 @@ class ExchangeRateScraper:
         self.url = url
         self.cache_ttl_seconds = max(0, int(cache_ttl_seconds))
         self.timeout_seconds = float(timeout_seconds)
-        self._cached_snapshot: Optional[ExchangeRateSnapshot] = None
+        self._cached_snapshot: ExchangeRateSnapshot | None = None
         self._cache_timestamp: float = 0.0
 
     def _is_cache_valid(self) -> bool:
         if self._cached_snapshot is None:
             return False
-        return (time.time() - self._cache_timestamp) < self.cache_ttl_seconds
+        elapsed = time.time() - self._cache_timestamp
+        return elapsed < self.cache_ttl_seconds
 
     @staticmethod
     def parse_tcmb_xml(xml_content: str | bytes) -> dict[str, float]:
-        """
-        TCMB today.xml içeriğini ayrıştırarak {'USD': ..., 'EUR': ..., 'GBP': ...}
-        sözlüğünü döndürür.
-        """
+        """Her dövizin bir birimlik TL karşılığını hesaplar."""
         rates: dict[str, float] = {"TRY": 1.0}
         root = ET.fromstring(xml_content)
 
         for currency_node in root.findall("Currency"):
-            code = (currency_node.attrib.get("CurrencyCode") or "").strip().upper()
+            code = currency_node.get("CurrencyCode", "")
+            code = code.strip().upper()
             if code not in ("USD", "EUR", "GBP", "JPY"):
                 continue
 
-            # Önce ForexSelling (Döviz Satış), yoksa BanknoteSelling değerini al
-            raw_val = (
-                currency_node.findtext("ForexSelling")
-                or currency_node.findtext("BanknoteSelling")
-                or ""
-            ).strip()
+            raw_val = currency_node.findtext("ForexSelling")
+            if not raw_val:
+                raw_val = currency_node.findtext("BanknoteSelling")
+            if not raw_val or not raw_val.strip():
+                continue
 
-            if raw_val:
-                try:
-                    unit = int(currency_node.findtext("Unit") or "1")
-                    value = float(raw_val.replace(",", "."))
-                    if unit > 0 and 0 < value < float("inf"):
-                        rates[code] = value / unit
-                except ValueError:
-                    continue
+            try:
+                unit = int(currency_node.findtext("Unit") or "1")
+                value = float(raw_val.strip().replace(",", "."))
+            except ValueError:
+                continue
+
+            # TCMB bazı kurları 100 birim üzerinden yayımlar (örneğin Japon yeni).
+            if unit > 0 and 0 < value < float("inf"):
+                rates[code] = value / unit
 
         if len(rates) <= 1:
             raise ValueError("XML içeriğinden geçerli döviz kuru ayrıştırılamadı.")
@@ -131,11 +113,7 @@ class ExchangeRateScraper:
 
     @execution_timer
     def get_latest_rates(self, force_refresh: bool = False) -> dict[str, Any]:
-        """
-        Güncel döviz kurlarını döndürür. Önbellek geçerliyse ağ isteği yapmadan
-        önbellekten döner; ağ hatası durumunda güvenli yedek kurları kullanır.
-        """
-        if not force_refresh and self._is_cache_valid() and self._cached_snapshot is not None:
+        if not force_refresh and self._is_cache_valid():
             return self._cached_snapshot.to_dict()
 
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -147,53 +125,41 @@ class ExchangeRateScraper:
             with urllib.request.urlopen(req, timeout=self.timeout_seconds) as response:
                 xml_bytes = response.read()
 
-            parsed_rates = self.parse_tcmb_xml(xml_bytes)
+            rates = self.parse_tcmb_xml(xml_bytes)
+            source = "TCMB"
+        except (OSError, ET.ParseError, ValueError) as exc:
+            logger.info("TCMB verisi alınamadı, yedek kurlar kullanılıyor: %s", exc)
+            rates = FALLBACK_EXCHANGE_RATES.copy()
+            source = "fallback"
 
-            snapshot = ExchangeRateSnapshot(
-                base_currency="TRY",
-                rates=parsed_rates,
-                source="TCMB",
-                updated_at=now_str,
-            )
-        except (urllib.error.URLError, TimeoutError, ET.ParseError, ValueError, OSError) as exc:
-            logger.info("Canlı döviz kuru alınamadı, yedek kurlar kullanılıyor: %s", exc)
-            snapshot = ExchangeRateSnapshot(
-                base_currency="TRY",
-                rates=dict(FALLBACK_EXCHANGE_RATES),
-                source="fallback",
-                updated_at=now_str,
-            )
-
+        snapshot = ExchangeRateSnapshot("TRY", rates, source, now_str)
         self._cached_snapshot = snapshot
         self._cache_timestamp = time.time()
         return snapshot.to_dict()
 
-    def convert_to_try(self, amount: float, currency: str = "TRY") -> float:
-        """Verilen döviz tutarını güncel kur üzerinden Türk Lirasına (TRY) çevirir."""
-        clean_currency = (currency or "TRY").strip().upper()
-        numeric_amount = float(amount)
-        if clean_currency == "TRY":
-            return round(numeric_amount, 2)
-
+    def _rate(self, code: str) -> float:
+        code = code.strip().upper()
+        if code == "TRY":
+            return 1.0
         rates = self.get_latest_rates()["rates"]
-        rate = float(rates.get(clean_currency) or FALLBACK_EXCHANGE_RATES.get(clean_currency, 1.0))
-        return round(numeric_amount * rate, 2)
+        rate = rates.get(code)
+        if not rate:
+            rate = FALLBACK_EXCHANGE_RATES.get(code, 1.0)
+        return float(rate)
+
+    def convert_to_try(self, amount: float, currency: str = "TRY") -> float:
+        amount = float(amount)
+        rate = self._rate(currency or "TRY")
+        return round(amount * rate, 2)
 
     def convert_from_try(self, amount_try: float, target_currency: str = "USD") -> float:
-        """Türk Lirası (TRY) tutarını hedef para birimine (USD, EUR, GBP) çevirir."""
-        clean_target = (target_currency or "USD").strip().upper()
-        numeric_try = float(amount_try)
-        if clean_target == "TRY":
-            return round(numeric_try, 2)
-
-        rates = self.get_latest_rates()["rates"]
-        rate = float(rates.get(clean_target) or FALLBACK_EXCHANGE_RATES.get(clean_target, 1.0))
+        amount = float(amount_try)
+        rate = self._rate(target_currency or "USD")
         if rate <= 0:
             return 0.0
-        return round(numeric_try / rate, 2)
+        return round(amount / rate, 2)
 
 
-# Uygulama genelinde kullanılacak varsayılan scraper nesnesi
 currency_scraper = ExchangeRateScraper()
 
 

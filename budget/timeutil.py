@@ -25,7 +25,9 @@ def today_istanbul() -> date:
 
 def greeting_key(dt: datetime) -> str:
     """Translation key of the greeting for the Istanbul local hour of ``dt``."""
-    hour = dt.astimezone(TIMEZONE).hour if dt.tzinfo else dt.hour
+    if dt.tzinfo:
+        dt = dt.astimezone(TIMEZONE)
+    hour = dt.hour
     if 6 <= hour < 12:
         return "greeting_morning"
     if 12 <= hour < 18:
@@ -63,7 +65,9 @@ def parse_date(text: str) -> date | None:
 def month_bounds(day: date) -> tuple[date, date]:
     """First day of ``day``'s month and first day of the next month (exclusive end)."""
     start = day.replace(day=1)
-    end = (start + timedelta(days=32)).replace(day=1)
+    # Ayın ilk gününden 32 gün ilerleyince sonraki aya geçilir.
+    next_month = start + timedelta(days=32)
+    end = next_month.replace(day=1)
     return start, end
 
 

@@ -1,4 +1,4 @@
-"""Pure helpers behind the entry forms (no Streamlit), so they can be unit-tested."""
+"""Harcama formundaki ürün ve tutar kontrolleri."""
 
 from __future__ import annotations
 
@@ -28,31 +28,36 @@ def _is_blank(value) -> bool:
 
 
 def items_from_rows(rows: list[dict]) -> list[ExpenseItem]:
-    """Turn data-editor rows into item lines. Fully empty rows are ignored."""
-    items: list[ExpenseItem] = []
+    items = []
     for index, row in enumerate(rows, start=1):
-        name, amount = row.get(ITEM_NAME_COL), row.get(ITEM_AMOUNT_COL)
-        if _is_blank(name) and (_is_blank(amount) or amount == 0):
-            continue
+        name = row.get(ITEM_NAME_COL)
+        amount = row.get(ITEM_AMOUNT_COL)
         if _is_blank(name):
+            # Formun sonundaki boş satırı atla.
+            if _is_blank(amount) or amount == 0:
+                continue
             raise AppError("err_line_name", index=index)
+
+        name = str(name).strip()
         if _is_blank(amount):
-            raise AppError("err_line_amount", index=index, name=str(name).strip())
+            raise AppError("err_line_amount", index=index, name=name)
         try:
             kurus = to_kurus(amount)
         except ValueError as exc:
             raise AppError("err_line_invalid", index=index) from exc
         if kurus <= 0:
-            raise AppError("err_line_positive", index=index, name=str(name).strip())
-        items.append(ExpenseItem(str(name).strip(), kurus))
+            raise AppError("err_line_positive", index=index, name=name)
+        items.append(ExpenseItem(name, kurus))
     return items
 
 
 def resolve_total(total_lira: float | None, items: list[ExpenseItem]) -> int:
-    """Total in kuruş; if the total was left at 0, use the sum of the item lines."""
+    """Toplam girilmediyse ürün tutarlarını topla."""
     total = to_kurus(total_lira or 0)
     if total == 0 and items:
-        return sum(i.amount_kurus for i in items)
+        for item in items:
+            total += item.amount_kurus
+        return total
     if total <= 0:
         raise AppError("err_total_positive")
     return total

@@ -16,11 +16,14 @@ def to_kurus(value: float | int | str | Decimal) -> int:
         raise ValueError(f"Invalid amount: {value!r}") from exc
     if not dec.is_finite():
         raise ValueError(f"Invalid amount: {value!r}")
-    return int((dec * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    kurus = dec * 100
+    rounded = kurus.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return int(rounded)
 
 
 def to_lira(kurus: int) -> Decimal:
-    return (Decimal(kurus) / 100).quantize(Decimal("0.01"))
+    lira = Decimal(kurus) / 100
+    return lira.quantize(Decimal("0.01"))
 
 
 # code -> (symbol, decimals, axis unit).
@@ -63,15 +66,27 @@ def format_money(minor: int, code: str = DEFAULT_CURRENCY, lang: str = "en") -> 
 
     en/ja: '₺1,234.56'  ·  tr/de/it/es: '1.234,56 ₺'  ·  fr: '1 234,56 €'  ·  JPY has no decimals.
     """
-    symbol, decimals = currency_symbol(code), currency_decimals(code)
+    symbol = currency_symbol(code)
+    decimals = currency_decimals(code)
     thousands, decimal_mark, symbol_after = NUMBER_STYLES.get(lang, NUMBER_STYLES["en"])
-    sign = "-" if minor < 0 else ""
+
+    sign = ""
+    if minor < 0:
+        sign = "-"
+    amount = abs(int(minor))
+
     if decimals == 0:
-        whole = int((Decimal(abs(int(minor))) / 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-        number = f"{whole:,}".replace(",", thousands)
+        # Japon yeninde küsurat gösterilmez.
+        value = Decimal(amount) / 100
+        whole = int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     else:
-        major, rest = divmod(abs(int(minor)), 100)
-        number = f"{major:,}".replace(",", thousands) + f"{decimal_mark}{rest:02d}"
+        whole = amount // 100
+        fraction = amount % 100
+
+    number = f"{whole:,}".replace(",", thousands)
+    if decimals != 0:
+        number += f"{decimal_mark}{fraction:02d}"
+
     if symbol_after:
         return f"{sign}{number} {symbol}"
     return f"{sign}{symbol}{number}"
