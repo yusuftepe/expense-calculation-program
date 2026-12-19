@@ -1,20 +1,13 @@
-"""User-interface translations.
-
-``EN`` is the reference catalog. Every other language lives in ``budget/locales/<code>.py`` as a
-``STRINGS`` dict with exactly the same keys and the same ``{placeholders}``. Missing keys fall
-back to English, so a gap never crashes a page.
-"""
-
+# Arayüzdeki tüm metinlerin çevirileri ve çeviri fonksiyonu burada.
 from __future__ import annotations
 
 import importlib
 from functools import lru_cache
 from typing import Any, NamedTuple
 
-DEFAULT_LANGUAGE = "en"
+DEFAULT_LANGUAGE = "en"  # Varsayılan dil İngilizce.
 
-# code -> name shown in the language selector (each in its own language)
-LANGUAGES: dict[str, str] = {
+LANGUAGES: dict[str, str] = {  # Dil seçim listesinde görünen diller; her biri kendi dilindeki adıyla.
     "en": "English",
     "fr": "Français",
     "de": "Deutsch",
@@ -25,15 +18,12 @@ LANGUAGES: dict[str, str] = {
 }
 
 
-class Msg(NamedTuple):
-    """A translatable message reference that can be nested as a placeholder value."""
-
+class Msg(NamedTuple):  # Bir metnin içine başka bir çevrilebilir metin koymak için kullanılıyor.
     key: str
     params: dict[str, Any] = {}
 
 
-EN: dict[str, str] = {
-    # --- app & navigation
+EN: dict[str, str] = {  # İngilizce metinler: diğer dillerin hepsi bu anahtarları çeviriyor.
     "edit": "Edit",
     "updated": "Changes saved.",
     "all_periods": "All months",
@@ -59,7 +49,6 @@ EN: dict[str, str] = {
     "night_mode": "Night mode",
     "day_mode": "Day mode",
     "login_required_default": "Log in to see your personal data.",
-    # --- greetings & dates
     "greeting_morning": "Good morning",
     "greeting_afternoon": "Good afternoon",
     "greeting_evening": "Good evening",
@@ -80,7 +69,6 @@ EN: dict[str, str] = {
     "month_10": "October",
     "month_11": "November",
     "month_12": "December",
-    # --- categories
     "cat_Food": "Food",
     "cat_Beverages": "Beverages",
     "cat_Cleaning": "Cleaning",
@@ -94,7 +82,6 @@ EN: dict[str, str] = {
     "cat_Pets": "Pets",
     "cat_Tobacco": "Tobacco",
     "cat_Stationery": "Stationery",
-    # --- common table columns
     "col_expense_date": "Expense date",
     "col_store": "Store / business",
     "col_amount": "Amount",
@@ -103,7 +90,6 @@ EN: dict[str, str] = {
     "col_total_spent": "Total spent",
     "col_rank": "#",
     "count_total": "{count} expense(s) · total {amount}",
-    # --- overview: hero & sections
     "visitor_intro": "Track your incomes, expenses and receipts. Everything is stored locally on this computer.",
     "add_new_record": "Add a new record",
     "btn_scan": "Scan receipt",
@@ -119,7 +105,6 @@ EN: dict[str, str] = {
     "card_income": "Total income",
     "card_expenses": "Total expenses",
     "card_balance": "Remaining balance",
-    # --- overview: expense form
     "expense_date": "Expense date",
     "category": "Category",
     "choose_category": "Choose a category",
@@ -131,7 +116,6 @@ EN: dict[str, str] = {
     "save_expense": "Save expense",
     "expense_saved": "Expense saved: {merchant} · {amount}",
     "expense_already_saved": "This expense was already saved.",
-    # --- overview: income form
     "income_date": "Income date",
     "amount": "Amount ({symbol})",
     "description": "Description",
@@ -139,7 +123,6 @@ EN: dict[str, str] = {
     "save_income": "Save income",
     "income_saved": "Income saved: {amount}",
     "income_already_saved": "This income was already saved.",
-    # --- overview: receipt scanning
     "photo_source": "Photo source",
     "source_camera": "Camera",
     "source_upload": "Upload photo",
@@ -158,7 +141,6 @@ EN: dict[str, str] = {
     "ocr_fill_by_hand": "{error} You can still fill in the details by hand.",
     "ocr_nothing": "No details could be recognised. Please fill in the fields by hand.",
     "ocr_bad_date": "The date read from the receipt ({date}) looks wrong, so today's date was used. Please check it.",
-    # --- overview: recent records
     "recent_records": "Recent records",
     "tab_expenses": "Expenses",
     "tab_incomes": "Incomes",
@@ -172,10 +154,8 @@ EN: dict[str, str] = {
     "yes_delete": "Yes, delete",
     "expense_deleted": "Expense deleted.",
     "income_deleted": "Income deleted.",
-    # --- categories page
     "login_for_categories": "Log in to see the expenses in each category.",
     "no_expenses_in_category": "No expenses in **{category}** yet.",
-    # --- reports page
     "reports_breakdown": "Monthly spending breakdown by percentage",
     "login_for_reports": "Log in to see your reports.",
     "no_chart_data": "No expenses recorded this month yet, so there is nothing to chart.",
@@ -184,7 +164,6 @@ EN: dict[str, str] = {
     "no_item_lines": "No item lines recorded this month. Add products to an expense to see this table.",
     "top_stores": "Stores with the highest spending",
     "no_expenses_month": "No expenses recorded this month yet.",
-    # --- trend page
     "group_by": "Group by",
     "day": "Day",
     "month": "Month",
@@ -195,7 +174,6 @@ EN: dict[str, str] = {
     "spent": "Spent",
     "trend_caption_day": "{count} day(s) with spending · total {amount}. Hover over a bar for details.",
     "trend_caption_month": "{count} month(s) with spending · total {amount}. Hover over a bar for details.",
-    # --- past months page
     "history_intro": "Pick a day to see the expenses recorded on that date.",
     "choose_date": "Choose a date",
     "type_date": "…or type a date (DD.MM.YYYY)",
@@ -205,7 +183,6 @@ EN: dict[str, str] = {
     "please_choose_date": "Please choose a date.",
     "expenses_on": "Expenses on {date}",
     "no_expenses_on": "No expenses recorded on {date}.",
-    # --- log in / sign up
     "already_logged_in": "You are already logged in as **{name}**.",
     "go_to_overview": "Go to Overview",
     "welcome_back": "Welcome back",
@@ -225,7 +202,6 @@ EN: dict[str, str] = {
     "have_account": "Already have an account?",
     "log_in_link": "Log in",
     "admin_logged_in": "Logged in as Admin (test account).",
-    # --- validation errors
     "err_username_rule": "Username must be 3–30 characters: letters, digits, '.', '_' or '-'.",
     "err_name_required": "Please enter your name.",
     "err_name_too_long": "Name must be at most 50 characters.",
@@ -260,7 +236,6 @@ EN: dict[str, str] = {
     "err_image_pixels": "This photo is too large (max 40 megapixels).",
     "err_image_format": "Unsupported image format. Please use JPG, PNG or WEBP.",
     "err_photo_too_large": "This photo is too large (max 10 MB).",
-    # --- monthly budgets (team feature) and login attempt limit
     "budget_heading": "Monthly budget limits",
     "budget_hint": "Set a monthly limit for the categories you want to track. Enter 0 to remove a limit.",
     "col_budget_limit": "Limit ({symbol})",
@@ -272,29 +247,27 @@ EN: dict[str, str] = {
     "budget_exceeded": "Budget exceeded for {category}: {spent} spent of {limit}.",
     "err_budget_invalid": "Please enter a valid limit (0 or more).",
     "err_too_many_attempts": "Too many failed login attempts. Please try again in {seconds} seconds.",
-    # --- exchange rates (team's TCMB scraper)
     "rates_heading": "Exchange rates",
     "rates_source_tcmb": "Source: Central Bank of the Republic of Türkiye (TCMB) · updated {time}",
     "rates_fallback": "Live rates could not be loaded, so the app's built-in fallback rates are shown.",
 }
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=None)  # Bir dilin metinlerini getiriyor; eksik çeviriler İngilizceyle tamamlanıyor.
 def catalog(lang: str) -> dict[str, str]:
-    """Strings for ``lang`` (English for unknown codes or missing locale files)."""
     if lang == DEFAULT_LANGUAGE or lang not in LANGUAGES:
         return EN
     module = importlib.import_module(f"budget.locales.{lang}")
     return {**EN, **module.STRINGS}
 
 
-class _Defaults(dict):
-    def __missing__(self, key: str) -> str:  # unknown placeholder -> keep it visible
+class _Defaults(dict):  # Metindeki bir yer tutucu boş kalırsa sayfa çökmesin, olduğu gibi görünsün diye.
+    def __missing__(self, key: str) -> str:
         return "{" + key + "}"
 
 
+# Anahtarı seçili dile çevirip içindeki {isim}, {tutar} gibi yerleri dolduruyor.
 def translate(lang: str, key: str, **params: Any) -> str:
-    """Translated text for ``key``; nested :class:`Msg` values are translated too."""
     template = catalog(lang).get(key, EN.get(key, key))
     plain = {name: value for name, value in params.items() if not isinstance(value, Msg)}
     resolved = {
@@ -306,16 +279,10 @@ def translate(lang: str, key: str, **params: Any) -> str:
     return template.format_map(_Defaults(resolved))
 
 
-class AppError(ValueError):
-    """A user-facing validation error that can be shown in any language.
-
-    ``str(error)`` is the English text (with Turkish lira for amounts), which keeps logs and
-    existing callers readable; the UI re-translates it with :func:`translate`.
-    """
-
+class AppError(ValueError):  # Kullanıcıya gösterilen hata mesajları; her dilde gösterilebiliyor.
     def __init__(self, key: str, **params: Any) -> None:
         self.key = key
         self.params = params
-        from budget.money import format_money  # local import avoids a cycle
+        from budget.money import format_money
 
         super().__init__(translate(DEFAULT_LANGUAGE, key, zero=format_money(0, "TRY"), **params))

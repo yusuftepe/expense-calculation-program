@@ -1,6 +1,5 @@
-"""French UI strings."""
-
-STRINGS: dict[str, str] = {
+# Fransızca arayüz metinleri: her satırda İngilizce anahtar ve Fransızca karşılığı var.
+STRINGS: dict[str, str] = {  # Çeviri sözlüğü; anahtarlar budget/i18n.py içindeki İngilizce metinlerle aynı.
     "edit": "Modifier",
     "updated": "Modifications enregistrées.",
     "all_periods": "Tous les mois",

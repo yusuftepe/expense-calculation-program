@@ -1,1 +1,1 @@
-"""Translations of budget.i18n.EN, one module per language."""
+# Dil dosyalarının (de, es, fr, it, ja, tr) bulunduğu paket.

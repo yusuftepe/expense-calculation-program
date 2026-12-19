@@ -1,6 +1,5 @@
-"""Spanish (Spain) UI strings."""
-
-STRINGS: dict[str, str] = {
+# İspanyolca arayüz metinleri: her satırda İngilizce anahtar ve İspanyolca karşılığı var.
+STRINGS: dict[str, str] = {  # Çeviri sözlüğü; anahtarlar budget/i18n.py içindeki İngilizce metinlerle aynı.
     "edit": "Editar",
     "updated": "Cambios guardados.",
     "all_periods": "Todos los meses",
