@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
-import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -13,7 +14,7 @@ from budget.i18n import AppError, Msg
 
 MAX_MERCHANT_LENGTH = 100
 MAX_TEXT_LENGTH = 200
-ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,29 @@ class Receipt:
     expense_id: int
     path: Path
     ocr_text: str
+
+
+@contextmanager
+def _write(conn):
+    # Hata olursa SQLite değişiklikleri geri alır. Günlüğe kullanıcı verisi yazma.
+    try:
+        with conn:
+            yield
+    except sqlite3.OperationalError as exc:
+        code = getattr(exc, "sqlite_errorname", "") or ""
+        if code.startswith(("SQLITE_BUSY", "SQLITE_LOCKED")):
+            logger.warning("Database busy: %s", code)
+            raise AppError("storage_error") from None
+        logger.error("Database write failed: %s", code)
+        raise
+    except OSError as exc:
+        logger.error("Receipt operation failed: %s", type(exc).__name__)
+        raise AppError("storage_error") from None
+    except (AppError, sqlite3.IntegrityError):
+        raise  # Form hataları ve tekrarlanan kayıtlar çağıran yerde ele alınıyor.
+    except Exception as exc:
+        logger.error("Unexpected write failure: %s", type(exc).__name__)
+        raise
 
 
 def _now_utc() -> str:
@@ -91,23 +115,18 @@ def add_income(
     _check_date(income_date)
     _check_amount(amount_kurus)
     description = (description or "").strip()[:MAX_TEXT_LENGTH]
-    if idempotency_key:
-        row = conn.execute(
-            "SELECT id FROM incomes WHERE idempotency_key = ? AND user_id = ?",
-            (idempotency_key, user_id),
-        ).fetchone()
-        if row:
-            return int(row["id"]), False
+    existing = _find_by_key(conn, "incomes", user_id, idempotency_key)
+    if existing is not None:
+        return existing, False
     try:
-        cur = conn.execute(
-            "INSERT INTO incomes (user_id, income_date, amount_kurus, description,"
-            " idempotency_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (user_id, income_date.isoformat(), amount_kurus, description, idempotency_key,
-             _now_utc()),
-        )
-        conn.commit()
+        with _write(conn):
+            cur = conn.execute(
+                "INSERT INTO incomes (user_id, income_date, amount_kurus, description,"
+                " idempotency_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, income_date.isoformat(), amount_kurus, description, idempotency_key,
+                 _now_utc()),
+            )
     except sqlite3.IntegrityError:
-        conn.rollback()
         existing = _find_by_key(conn, "incomes", user_id, idempotency_key)
         if existing is None:
             raise
@@ -139,8 +158,8 @@ def list_incomes(
 
 
 def delete_income(conn: sqlite3.Connection, user_id: int, income_id: int) -> bool:
-    cur = conn.execute("DELETE FROM incomes WHERE id = ? AND user_id = ?", (income_id, user_id))
-    conn.commit()
+    with _write(conn):
+        cur = conn.execute("DELETE FROM incomes WHERE id = ? AND user_id = ?", (income_id, user_id))
     return cur.rowcount > 0
 
 
@@ -178,6 +197,13 @@ def _validate_expense(
     return merchant, clean_items
 
 
+def _insert_items(conn, expense_id, user_id, items):
+    conn.executemany(
+        "INSERT INTO expense_items (expense_id, user_id, name, amount_kurus) VALUES (?, ?, ?, ?)",
+        [(expense_id, user_id, item.name, item.amount_kurus) for item in items],
+    )
+
+
 def add_expense(
     conn: sqlite3.Connection,
     user_id: int,
@@ -187,71 +213,34 @@ def add_expense(
     amount_kurus: int,
     items: list[ExpenseItem] | None = None,
     idempotency_key: str | None = None,
-    receipt_image: bytes | None = None,
-    receipt_extension: str = ".jpg",
-    ocr_text: str = "",
 ) -> tuple[int, bool]:
-    """Insert an expense with optional item lines and receipt photo, atomically.
-
-    Returns (expense_id, created). If ``idempotency_key`` was already used by this user,
-    nothing is written and the existing id is returned with created=False.
-    """
+    """Save only expense details and items. Return the original id on a repeated submission."""
     merchant, clean_items = _validate_expense(expense_date, merchant, category, amount_kurus, items)
-    if idempotency_key:
-        row = conn.execute(
-            "SELECT id FROM expenses WHERE idempotency_key = ? AND user_id = ?",
-            (idempotency_key, user_id),
-        ).fetchone()
-        if row:
-            return int(row["id"]), False
-
-    extension = receipt_extension.lower()
-    if receipt_image is not None:
-        if extension not in ALLOWED_IMAGE_EXTENSIONS:
-            raise AppError("err_receipt_type")
-        if len(receipt_image) > config.MAX_UPLOAD_BYTES:
-            raise AppError("err_receipt_size")
-
-    written: Path | None = None
+    existing = _find_by_key(conn, "expenses", user_id, idempotency_key)
+    if existing is not None:
+        return existing, False
     try:
-        cur = conn.execute(
-            "INSERT INTO expenses (user_id, expense_date, merchant, category, amount_kurus,"
-            " idempotency_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (
-                user_id,
-                expense_date.isoformat(),
-                merchant,
-                category,
-                amount_kurus,
-                idempotency_key,
-                _now_utc(),
-            ),
-        )
-        expense_id = int(cur.lastrowid)
-        conn.executemany(
-            "INSERT INTO expense_items (expense_id, user_id, name, amount_kurus) VALUES (?, ?, ?, ?)",
-            [(expense_id, user_id, i.name, i.amount_kurus) for i in clean_items],
-        )
-        if receipt_image is not None:
-            relative = f"{user_id}/{uuid.uuid4().hex}{extension}"
-            written = config.receipts_dir() / relative
-            written.parent.mkdir(parents=True, exist_ok=True)
-            written.write_bytes(receipt_image)
-            conn.execute(
-                "INSERT INTO receipts (user_id, expense_id, file_name, ocr_text, created_at)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (user_id, expense_id, relative, ocr_text or "", _now_utc()),
+        with _write(conn):
+            cur = conn.execute(
+                "INSERT INTO expenses (user_id, expense_date, merchant, category, amount_kurus,"
+                " idempotency_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    user_id,
+                    expense_date.isoformat(),
+                    merchant,
+                    category,
+                    amount_kurus,
+                    idempotency_key,
+                    _now_utc(),
+                ),
             )
-        conn.commit()
-    except Exception as exc:
-        conn.rollback()
-        if written is not None and written.exists():
-            written.unlink()
-        if isinstance(exc, sqlite3.IntegrityError):
-            existing = _find_by_key(conn, "expenses", user_id, idempotency_key)
-            if existing is not None:
-                return existing, False
-        raise
+            expense_id = int(cur.lastrowid)
+            _insert_items(conn, expense_id, user_id, clean_items)
+    except sqlite3.IntegrityError:
+        existing = _find_by_key(conn, "expenses", user_id, idempotency_key)
+        if existing is None:
+            raise
+        return existing, False
     return expense_id, True
 
 
@@ -365,11 +354,15 @@ def get_receipt(conn: sqlite3.Connection, user_id: int, expense_id: int) -> Rece
 
 def delete_expense(conn: sqlite3.Connection, user_id: int, expense_id: int) -> bool:
     """Delete one of the user's expenses, its item lines and its receipt photo."""
-    receipt = get_receipt(conn, user_id, expense_id)
-    cur = conn.execute("DELETE FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user_id))
-    conn.commit()
-    if cur.rowcount and receipt is not None and receipt.path.exists():
-        receipt.path.unlink()
+    with _write(conn):
+        receipt = get_receipt(conn, user_id, expense_id)
+        cur = conn.execute("DELETE FROM expenses WHERE id = ? AND user_id = ?", (expense_id, user_id))
+        # Eski fiş silinemezse harcama kaydını da geri al.
+        if cur.rowcount and receipt is not None:
+            folder = config.receipts_dir() / str(user_id)
+            if receipt.path.parent != folder or folder.is_symlink():
+                raise OSError("Invalid receipt folder")
+            receipt.path.unlink(missing_ok=True)
     return cur.rowcount > 0
 
 
@@ -387,7 +380,7 @@ def set_budget(
 
 def save_budgets(conn, user_id, year, month, changes: dict[str, int | None]) -> None:
     """Apply all changed limits in a single transaction."""
-    with conn:
+    with _write(conn):
         for category, amount in changes.items():
             _write_budget(conn, user_id, category, year, month, amount)
 
@@ -396,15 +389,19 @@ def _write_budget(conn, user_id, category, year, month, limit_kurus):
     """Create/update the user's limit for one category and month; 0 or None removes it."""
     if category not in config.CATEGORIES:
         raise AppError("err_category_invalid")
-    if not (2000 <= int(year) <= 2100 and 1 <= int(month) <= 12):
+    if type(year) is not int or type(month) is not int:
         raise AppError("err_date_range")
-    if not limit_kurus:
+    if not (2000 <= year <= 2100 and 1 <= month <= 12):
+        raise AppError("err_date_range")
+    if limit_kurus is not None and type(limit_kurus) is not int:
+        raise AppError("err_budget_invalid")
+    if limit_kurus is None or limit_kurus == 0:
         conn.execute(
             "DELETE FROM budgets WHERE user_id = ? AND category = ? AND year = ? AND month = ?",
             (user_id, category, year, month),
         )
         return
-    if not isinstance(limit_kurus, int) or limit_kurus < 0 or limit_kurus > config.MAX_AMOUNT_KURUS:
+    if limit_kurus < 0 or limit_kurus > config.MAX_AMOUNT_KURUS:
         raise AppError("err_budget_invalid")
     conn.execute(
         "INSERT INTO budgets (user_id, category, year, month, limit_kurus) VALUES (?, ?, ?, ?, ?)"
@@ -425,7 +422,7 @@ def list_budgets(conn: sqlite3.Connection, user_id: int, year: int, month: int) 
 def update_income(conn, user_id: int, original: Income, day: date, amount: int, description: str):
     _check_date(day)
     _check_amount(amount)
-    with conn:
+    with _write(conn):
         result = conn.execute(
             "UPDATE incomes SET income_date=?, amount_kurus=?, description=?"
             " WHERE id=? AND user_id=? AND income_date=? AND amount_kurus=? AND description=?",
@@ -439,7 +436,7 @@ def update_income(conn, user_id: int, original: Income, day: date, amount: int, 
 def update_expense(conn, user_id: int, original: Expense, day: date, merchant: str,
                    category: str, amount: int, items: list[ExpenseItem], original_items):
     merchant, items = _validate_expense(day, merchant, category, amount, items)
-    with conn:
+    with _write(conn):
         result = conn.execute(
             "UPDATE expenses SET expense_date=?, merchant=?, category=?, amount_kurus=?"
             " WHERE id=? AND user_id=? AND expense_date=? AND merchant=? AND category=? AND amount_kurus=?",
@@ -450,7 +447,4 @@ def update_expense(conn, user_id: int, original: Expense, day: date, merchant: s
             raise AppError("record_changed")
         if items != original_items:
             conn.execute("DELETE FROM expense_items WHERE user_id=? AND expense_id=?", (user_id, original.id))
-            conn.executemany(
-                "INSERT INTO expense_items (expense_id,user_id,name,amount_kurus) VALUES (?,?,?,?)",
-                [(original.id, user_id, item.name, item.amount_kurus) for item in items],
-            )
+            _insert_items(conn, original.id, user_id, items)

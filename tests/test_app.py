@@ -309,6 +309,7 @@ def test_receipt_upload_ocr_correct_and_confirm(db):
     items = repo.get_expense_items(db, user.id, expense.id)
     assert ExpenseItem("PEYNIR", 12000) in items and len(items) >= 3
     assert repo.get_receipt(db, user.id, expense.id) is None
+    assert not any(p.is_file() for p in config.receipts_dir().rglob("*"))
     assert "scan_ocr" not in at.session_state
     # The scan panel is closed and its state cleared, so a rerun cannot save it again
     at.run()
@@ -346,6 +347,7 @@ def test_camera_capture_flow(db, monkeypatch):
     [expense] = repo.list_expenses(db, user.id)
     assert not expense.has_receipt
     assert repo.get_receipt(db, user.id, expense.id) is None
+    assert not any(p.is_file() for p in config.receipts_dir().rglob("*"))
 
 
 def test_non_image_upload_is_rejected(db):
