@@ -307,7 +307,7 @@ def test_receipt_upload_ocr_correct_and_confirm(db):
     )
     assert not expense.has_receipt
     items = repo.get_expense_items(db, user.id, expense.id)
-    assert ExpenseItem("PEYNIR", 12000) in items and len(items) >= 3
+    assert ExpenseItem("PEYNİR", 12000) in items and len(items) >= 3  # Türkçe harf onarımı
     assert repo.get_receipt(db, user.id, expense.id) is None
     assert not any(p.is_file() for p in config.receipts_dir().rglob("*"))
     assert "scan_ocr" not in at.session_state
