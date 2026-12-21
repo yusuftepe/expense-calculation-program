@@ -93,7 +93,8 @@ def test_end_to_end_synthetic_receipt():
     assert r.total_kurus == 20715
     assert "MARKET" in (r.merchant or "")
     found = {(i.name, i.amount_kurus) for i in r.items}
-    expected = {("EKMEK", 850), ("SUT 1L", 3275), ("DOMATES KG", 4590), ("PEYNIR", 12000)}
+    # OCR çıktısındaki Türkçe harfler onarılır: fişteki "SUT"/"PEYNIR" -> "SÜT"/"PEYNİR"
+    expected = {("EKMEK", 850), ("SÜT 1L", 3275), ("DOMATES KG", 4590), ("PEYNİR", 12000)}
     assert len(found & expected) >= 3
     assert r.suggested_category == "Food"
 

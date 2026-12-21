@@ -42,6 +42,7 @@ import pytesseract
 from PIL import Image
 
 from budget.ocr_ml.errors import OCRProcessingError
+from budget.ocr_ml.turkish_fix import fix_turkish
 
 DEFAULT_LANG = "tur"
 # --oem 1: LSTM motoru, --psm 6: tek düzgün metin bloğu (fiş satırlarını bir arada tutar)
@@ -233,7 +234,7 @@ def _rapidocr_lines_with_boxes(image: OCRInput) -> list[dict[str, Any]]:
         return []
     segments = []
     for box, text, score in zip(output.boxes, output.txts, output.scores):
-        text = normalize_turkish((text or "").strip())
+        text = fix_turkish(normalize_turkish((text or "").strip()))
         if not text:
             continue
         points = np.asarray(box, dtype=float).reshape(-1, 2)
