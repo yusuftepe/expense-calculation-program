@@ -1,5 +1,4 @@
-# İtalyanca arayüz metinleri: her satırda İngilizce anahtar ve İtalyanca karşılığı var.
-STRINGS: dict[str, str] = {  # Çeviri sözlüğü; anahtarlar budget/i18n.py içindeki İngilizce metinlerle aynı.
+STRINGS: dict[str, str] = {
     "edit": "Modifica",
     "updated": "Modifiche salvate.",
     "all_periods": "Tutti i mesi",

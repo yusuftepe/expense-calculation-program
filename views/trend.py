@@ -6,8 +6,7 @@ from budget import reports, ui
 from budget.money import symbol_after_number
 from budget.timeutil import month_bounds, today_istanbul
 
-st.title(ui.t("nav_trend"))  # Sayfa başlığı.
-# Harcamalar günlük ya da aylık gruplanabiliyor; seçenekler yan yana düğmeler.
+st.title(ui.t("nav_trend"))
 view_labels = {"Day": ui.t("day"), "Month": ui.t("month")}
 view = st.segmented_control(
     ui.t("group_by"),
@@ -19,7 +18,7 @@ view = st.segmented_control(
 )
 
 user = ui.current_user()
-if user is None:  # Ziyaretçiye giriş yapması gerektiği söyleniyor.
+if user is None:
     ui.login_required(ui.t("login_for_trend"))
     st.stop()
 
@@ -27,33 +26,32 @@ conn = ui.get_conn()
 month = ui.report_month(conn, user.id, today_istanbul(), "trend_month", allow_all=True)
 start, end = month_bounds(month) if month else (None, None)
 points = reports.spending_trend(conn, user.id, view.lower(), start, end)
-if not points:  # Gösterilecek harcama yoksa bilgi mesajı gösterilip sayfa bitiyor.
+if not points:
     st.info(ui.t("no_trend_data"))
     st.stop()
 
-labels = [p.label for p in points]  # Grafik için tarih etiketleri.
+labels = [p.label for p in points]
 amounts = [float(ui.display_amount(p.amount_kurus)) for p in points]
-exact = [ui.money(p.amount_kurus) for p in points]  # Çubukların üstünde ve ipucunda yazan biçimli tutarlar.
-axis_title = ui.t("date") if view == "Day" else ui.t("month")  # Dikey eksenin başlığı seçime göre "Tarih" ya da "Ay".
+exact = [ui.money(p.amount_kurus) for p in points]
+axis_title = ui.t("date") if view == "Day" else ui.t("month")
 spent = ui.t("spent")
 
-fig = go.Figure(  # Yatay çubuk grafik: uzunluk harcanan para, satırlar tarihler.
+fig = go.Figure(
     go.Bar(
         x=amounts,
         y=labels,
         orientation="h",
-        marker_color="#3b5a7f",  # Çubuk rengi uygulamanın ana lacivert rengi.
-        text=exact,  # Tutar çubuğun üstünde yazıyor.
+        marker_color="#3b5a7f",
+        text=exact,
         textposition="auto",
         customdata=exact,
-        # Fareyle üzerine gelince tarih ve tutar gösteriliyor.
         hovertemplate=f"{axis_title}: %{{y}}<br>{spent}: %{{customdata}}<extra></extra>",
     )
 )
-fig.update_layout(  # Grafiğin yüksekliği çubuk sayısına göre ayarlanıyor.
+fig.update_layout(
     height=min(700, max(240, 100 + 36 * len(points))),
     margin=dict(t=20, b=40, l=10, r=20),
-    xaxis=dict(  # Yatay eksen: para birimi sembolü dile göre sayının önüne ya da arkasına geliyor.
+    xaxis=dict(
         title=ui.t("money_spent_axis", unit=ui.unit()),
         tickprefix="" if symbol_after_number(ui.lang()) else ui.symbol(),
         ticksuffix=f" {ui.symbol()}" if symbol_after_number(ui.lang()) else "",
@@ -61,7 +59,7 @@ fig.update_layout(  # Grafiğin yüksekliği çubuk sayısına göre ayarlanıyo
         separatethousands=True,
         rangemode="tozero",
     ),
-    yaxis=dict(  # Dikey eksen: tarihler sırayla, en eskisi üstte.
+    yaxis=dict(
         title=axis_title,
         type="category",
         categoryorder="array",
@@ -70,20 +68,19 @@ fig.update_layout(  # Grafiğin yüksekliği çubuk sayısına göre ayarlanıyo
     ),
     bargap=0.25,
 )
-ui.style_chart(fig)  # Ortak grafik stili uygulanıyor (yazı tipi, gündüz/gece renkleri).
+ui.style_chart(fig)
 if len(points) > 16:
     with st.container(height=650):
         fig.update_layout(height=100 + 36 * len(points))
         st.plotly_chart(fig, width="stretch", key="trend_chart")
 else:
     st.plotly_chart(fig, width="stretch", key="trend_chart")
-# Grafiğin altında gün/ay sayısı ve toplam harcama yazıyor.
 caption_key = "trend_caption_day" if view == "Day" else "trend_caption_month"
 st.caption(
     ui.t(caption_key, count=len(points), amount=ui.money(sum(p.amount_kurus for p in points)))
 )
 
-st.subheader(ui.t("top_stores"))  # En çok harcama yapılan marketler tablosu.
+st.subheader(ui.t("top_stores"))
 merchants = reports.top_merchants(conn, user.id, start, end)
 st.dataframe(
     pd.DataFrame({

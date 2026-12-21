@@ -1,5 +1,4 @@
-# Japonca arayüz metinleri: her satırda İngilizce anahtar ve Japonca karşılığı var.
-STRINGS: dict[str, str] = {  # Çeviri sözlüğü; anahtarlar budget/i18n.py içindeki İngilizce metinlerle aynı.
+STRINGS: dict[str, str] = {
     "edit": "編集",
     "updated": "保存しました。",
     "all_periods": "すべての月",

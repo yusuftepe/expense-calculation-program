@@ -1,5 +1,4 @@
-# Almanca arayüz metinleri: her satırda İngilizce anahtar ve Almanca karşılığı var.
-STRINGS: dict[str, str] = {  # Çeviri sözlüğü; anahtarlar budget/i18n.py içindeki İngilizce metinlerle aynı.
+STRINGS: dict[str, str] = {
     "edit": "Bearbeiten",
     "updated": "Änderungen gespeichert.",
     "all_periods": "Alle Monate",

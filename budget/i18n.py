@@ -1,13 +1,12 @@
-# Arayüzdeki tüm metinlerin çevirileri ve çeviri fonksiyonu burada.
 from __future__ import annotations
 
 import importlib
 from functools import lru_cache
 from typing import Any, NamedTuple
 
-DEFAULT_LANGUAGE = "en"  # Varsayılan dil İngilizce.
+DEFAULT_LANGUAGE = "en"
 
-LANGUAGES: dict[str, str] = {  # Dil seçim listesinde görünen diller; her biri kendi dilindeki adıyla.
+LANGUAGES: dict[str, str] = {
     "en": "English",
     "fr": "Français",
     "de": "Deutsch",
@@ -18,12 +17,12 @@ LANGUAGES: dict[str, str] = {  # Dil seçim listesinde görünen diller; her bir
 }
 
 
-class Msg(NamedTuple):  # Bir metnin içine başka bir çevrilebilir metin koymak için kullanılıyor.
+class Msg(NamedTuple):
     key: str
     params: dict[str, Any] = {}
 
 
-EN: dict[str, str] = {  # İngilizce metinler: diğer dillerin hepsi bu anahtarları çeviriyor.
+EN: dict[str, str] = {
     "edit": "Edit",
     "updated": "Changes saved.",
     "all_periods": "All months",
@@ -253,7 +252,7 @@ EN: dict[str, str] = {  # İngilizce metinler: diğer dillerin hepsi bu anahtarl
 }
 
 
-@lru_cache(maxsize=None)  # Bir dilin metinlerini getiriyor; eksik çeviriler İngilizceyle tamamlanıyor.
+@lru_cache(maxsize=None)
 def catalog(lang: str) -> dict[str, str]:
     if lang == DEFAULT_LANGUAGE or lang not in LANGUAGES:
         return EN
@@ -261,12 +260,11 @@ def catalog(lang: str) -> dict[str, str]:
     return {**EN, **module.STRINGS}
 
 
-class _Defaults(dict):  # Metindeki bir yer tutucu boş kalırsa sayfa çökmesin, olduğu gibi görünsün diye.
+class _Defaults(dict):
     def __missing__(self, key: str) -> str:
         return "{" + key + "}"
 
 
-# Anahtarı seçili dile çevirip içindeki {isim}, {tutar} gibi yerleri dolduruyor.
 def translate(lang: str, key: str, **params: Any) -> str:
     template = catalog(lang).get(key, EN.get(key, key))
     plain = {name: value for name, value in params.items() if not isinstance(value, Msg)}
@@ -279,7 +277,7 @@ def translate(lang: str, key: str, **params: Any) -> str:
     return template.format_map(_Defaults(resolved))
 
 
-class AppError(ValueError):  # Kullanıcıya gösterilen hata mesajları; her dilde gösterilebiliyor.
+class AppError(ValueError):
     def __init__(self, key: str, **params: Any) -> None:
         self.key = key
         self.params = params
