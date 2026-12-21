@@ -1,4 +1,3 @@
-import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -78,15 +77,4 @@ else:
 caption_key = "trend_caption_day" if view == "Day" else "trend_caption_month"
 st.caption(
     ui.t(caption_key, count=len(points), amount=ui.money(sum(p.amount_kurus for p in points)))
-)
-
-st.subheader(ui.t("top_stores"))
-merchants = reports.top_merchants(conn, user.id, start, end)
-st.dataframe(
-    pd.DataFrame({
-        ui.t("col_store"): [name for name, _ in merchants],
-        ui.t("col_total_spent"): [ui.money(amount) for _, amount in merchants],
-    }),
-    hide_index=True,
-    width="stretch",
 )

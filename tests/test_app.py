@@ -427,9 +427,7 @@ def test_trend_day_and_month(db):
     assert trace["y"] == ["15.11.2026", "01.12.2026", "02.12.2026"]
     assert trace["x"] == [2500.0, 300.0, 700.0]
     assert trace["customdata"] == ["₺2,500.00", "₺300.00", "₺700.00"]
-    assert set(at.dataframe[0].value["Store / business"]) == {
-        expense.merchant for expense in repo.list_expenses(db, alice.id)
-    }
+    assert len(at.dataframe) == 0  # the stores table is shown only on the Reports page
     assert layout["xaxis"]["title"]["text"] == "Money spent (TL)"
     assert layout["yaxis"]["title"]["text"] == "Date"
 
